@@ -1,0 +1,25 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "OpenRescue: Run desktop app",
+			"type": "shell",
+			"command": "python",
+			"windows": {
+				"command": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+			},
+			"osx": {
+				"command": "${workspaceFolder}/.venv/bin/python"
+			},
+			"linux": {
+				"command": "${workspaceFolder}/.venv/bin/python"
+			},
+			"args": [
+				"openrescue.py"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "build"
+		}
+	]
+}

@@ -80,6 +80,8 @@ python3 -m venv .venv
 
 Dependency installation needs internet access. Once installed, the app itself has no network feature or account requirement.
 
+In VS Code, after creating `.venv` and installing dependencies, run **Terminal → Run Task → OpenRescue: Run desktop app**.
+
 ## Run tests
 
 ```bash
