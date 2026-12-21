@@ -1,2 +1,2 @@
 customtkinter>=5.2,<6
-Pillow>=11,<12
+Pillow>=11,<13
