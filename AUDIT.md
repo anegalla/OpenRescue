@@ -25,13 +25,15 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 | Thread-safe UI updates | Implemented |
 | Cancellation | Implemented |
 | Unit tests for signatures and output safety | Implemented |
+| Separate search for files that still exist | Implemented |
+| All-detected-drive metadata search | Implemented; platform roots still need wider real-device validation |
 | Desktop icon and documented developer workflows | Implemented |
 | Cross-platform core test automation | Windows and Ubuntu passed; macOS runner queued |
 | Installer and signed distribution | Not implemented |
 
 ## Remaining limitations
 
-- Raw physical devices are not supported; separate platform adapters and permission flows are required.
+- Raw physical devices are not supported for deleted-file carving; separate platform adapters and permission flows are required.
 - Signature carving is not filesystem-aware.
 - File timestamps and original names cannot be recovered from carved data alone.
 - ZIP-based Office formats are not distinguished by signature alone.
@@ -41,18 +43,22 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 ## Verification run
 
 - `python -m compileall -q .`: passed.
-- `python -m pytest -q`: 5 tests passed on the current Windows development environment.
+- `python -m pytest -q`: 9 tests passed on the current Windows development environment.
 - Editable package install from `pyproject.toml`: passed on Windows; entry point and icon resource were found.
 - Python wheel build: passed on Windows; the built wheel includes the app entry point and icon.
 - GitHub Actions on commit `26082b2`: Windows and Ubuntu jobs passed; macOS job was queued when this audit was updated.
+- The new Windows root-discovery helper returned `C:\\`, `D:\\`, `E:\\`, and `F:\\` in this environment.
+- Manual GUI inspection showed the all-drives existing-file search displaying live folder/file/skipped-location counts without a fabricated percentage.
 - Synthetic tests cover signature category filtering, cross-chunk JPG footer detection, source immutability, non-overwrite behavior, and destination checks.
 
 ## Feature status
 
 - Real streaming carving: **IMPLEMENTED AND VERIFIED** for synthetic file fixtures.
 - Data-safety destination checks: **IMPLEMENTED AND VERIFIED** for same-volume fixture paths.
+- Existing-file extension search: **IMPLEMENTED AND VERIFIED** against temporary recursive fixtures; it does not read/copy file content.
+- Search all local drives: **IMPLEMENTED BUT NOT FULLY VERIFIED**; Windows local-root discovery returned `C:\`, `D:\`, `E:\`, and `F:\` in this environment.
 - GUI workflow: **IMPLEMENTED BUT NOT FULLY VERIFIED** on cross-platform desktops.
-- Physical disk discovery: **NOT IMPLEMENTED**; a file or image can be selected.
+- Physical disk discovery for deleted-data recovery: **NOT IMPLEMENTED**; disk-image files only.
 - NTFS/FAT32/exFAT/APFS/HFS+/ext4 metadata recovery: **NOT IMPLEMENTED**.
 - macOS/Linux/Windows hardware scan verification: **BLOCKED BY PLATFORM OR HARDWARE LIMITATIONS**.
 - CI checks on Windows/macOS/Linux: **IMPLEMENTED BUT NOT FULLY VERIFIED**; Windows and Ubuntu pass, macOS result is pending.

@@ -8,13 +8,16 @@ OpenRescue is a free, offline-first data recovery experiment built with Python a
 
 ## What currently works
 
-- Opens a user-selected file or disk-image file read-only.
+- Carves candidate byte ranges from a user-selected disk-image file read-only.
 - Scans in buffered chunks instead of reading the complete source into memory.
-- Writes discovered candidate byte ranges to a user-selected destination.
-- Lets the user cancel a scan.
+- Offers a separate filename-extension search for files that still exist in a selected folder/drive or across detected drives.
+- Writes carved candidate ranges to a user-selected destination; the existing-file search never copies or writes file contents.
+- Lets the user cancel either scan.
 - Avoids overwriting existing result filenames.
 - Checks that source and destination are not on the same detected volume.
 - Runs synthetic core tests on Windows, macOS, and Linux in GitHub Actions.
+
+The two scan modes are intentionally distinct: **disk-image recovery** scans raw image bytes for possible deleted-file content; **existing-file search** lists present files by extension and cannot recover deleted files. There is no live physical-disk carving or universal “recover everything” mode.
 
 The scanner recognizes a collection of header/marker patterns for image, video, document, archive, audio, database, and executable formats. A recognized pattern is only a **candidate**: the output may be incomplete, mislabeled, corrupted, or unopenable. Some formats share signatures and cannot be distinguished without parsing their complete container structures.
 
@@ -36,7 +39,10 @@ OpenRescue does not format, repair, initialize, or intentionally write to the so
 | macOS | Core tests run in CI; GUI and physical-drive behavior are not verified |
 | Linux | Core tests run in CI; GUI and physical-drive behavior are not verified |
 | NTFS, FAT32, exFAT, APFS, HFS+, ext4 | No filesystem metadata recovery implemented |
-| Physical disks | Not discovered or opened by the application |
+| Physical disks for deleted-file recovery | Not opened by the application |
+| Existing file search | Selected folders/drives; all detected local drives can be searched |
+
+On Windows, the all-drives search enumerates fixed and removable drive letters and skips network drives. On macOS/Linux it starts at the filesystem root and prunes common virtual/system paths; mounted volumes may also be traversed. Permission-restricted locations are counted as skipped. This is a filename-extension search only, not a deleted-file scan.
 
 ## File formats
 
@@ -105,6 +111,7 @@ This builds a Python package, not a standalone installer. The wheel still requir
 ```text
 openrescue.py          CustomTkinter application
 recovery/              Signature definitions and streaming candidate scanner
+recovery/file_search.py Metadata-only extension search for existing files
 security/              Source/destination volume guard
 resources/             Application icon assets
 tests/                 Synthetic unit tests

@@ -19,10 +19,10 @@ def test_jpg_recovered_across_chunk_boundary(tmp_path: Path) -> None:
     source.write_bytes(original)
     engine = RecoveryEngine(chunk_size=16, overlap_size=8)
     results = list(engine.scan(str(source), str(output), "Photos"))
-    jpg_results = [item for item in results if item["extension"] == "jpg"]
+    jpg_results = [item for item in results if item.extension == "jpg"]
     assert len(jpg_results) == 1
-    assert jpg_results[0]["confidence"] == "signature-bounded"
-    assert (output / "jpg" / jpg_results[0]["name"]).read_bytes() == b"\xff\xd8\xffJPEG-DATA\xff\xd9"
+    assert jpg_results[0].confidence == "signature-bounded"
+    assert (output / "jpg" / jpg_results[0].name).read_bytes() == b"\xff\xd8\xffJPEG-DATA\xff\xd9"
     assert source.read_bytes() == original
 
 

@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from recovery.signatures import SIGNATURES, Signature, signatures_for
-
-
-class ScanCancelled(Exception):
-    pass
+from recovery.models import ScanCancelled, ScanResult
+from recovery.signatures import Signature, signatures_for
 
 
 def validate_candidate(signature: Signature, data: bytes) -> tuple[str, bool]:
@@ -49,7 +45,7 @@ class RecoveryEngine:
         destination: str,
         file_type: str,
         progress: Callable[[float, str, int], None] | None = None,
-    ) -> Iterator[dict]:
+    ) -> Iterator[ScanResult]:
         source_path = Path(source)
         destination_path = Path(destination)
         if not source_path.exists():
@@ -126,16 +122,16 @@ class RecoveryEngine:
                                 recovered.write(candidate)
 
                             digest = hashlib.sha256(candidate).hexdigest()
-                            result = {
-                                "path": str(output),
-                                "name": output.name,
-                                "extension": extension,
-                                "size": len(candidate),
-                                "offset": absolute,
-                                "confidence": status,
-                                "sha256": digest,
-                            }
-                            yield result
+                            yield ScanResult(
+                                path=str(output),
+                                name=output.name,
+                                extension=extension,
+                                size=len(candidate),
+                                offset=absolute,
+                                confidence=status,
+                                sha256=digest,
+                                mode="recovered",
+                            )
 
                 absolute_offset += len(chunk)
                 bytes_read += len(chunk)
