@@ -19,6 +19,7 @@ from pptx import Presentation
 from striprtf.striprtf import rtf_to_text
 
 from recovery.models import ScanResult
+from recovery.source_io import open_recovery_source
 
 
 MAX_CANDIDATE_PREVIEW_BYTES = 64 * 1024 * 1024
@@ -114,7 +115,7 @@ def prepare_preview_source(result: ScanResult) -> PreviewSource:
     digest = hashlib.sha256()
     chunks: list[bytes] = []
     remaining = result.size
-    with Path(result.source_path).open("rb") as source:
+    with open_recovery_source(result.source_path) as source:
         source.seek(result.offset)
         while remaining:
             chunk = source.read(min(1024 * 1024, remaining))

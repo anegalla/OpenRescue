@@ -23,6 +23,7 @@ from recovery.preview import (
     render_pdf_page,
     render_preview,
 )
+from recovery.windows_volume import is_windows_volume_device_path
 
 
 class PreviewDialog(ctk.CTkToplevel):
@@ -95,9 +96,16 @@ class PreviewDialog(ctk.CTkToplevel):
                 f"Current file path: {self.result.path or 'Unavailable'}\n"
                 f"Size: {self.result.size:,} bytes"
             )
+        source_path = self.result.source_path or "Unavailable"
+        if is_windows_volume_device_path(source_path):
+            source_label = f"Drive {source_path[4:6]}:"
+            offset_label = "Byte offset in drive"
+        else:
+            source_label = f"Disk image: {source_path}"
+            offset_label = "Byte offset in image"
         lines = [
-            f"Disk-image source: {self.result.source_path or 'Unavailable'}",
-            f"Byte offset in image: {self.result.offset if self.result.offset is not None else 'Unavailable'}",
+            source_label,
+            f"{offset_label}: {self.result.offset if self.result.offset is not None else 'Unavailable'}",
             f"Candidate size: {self.result.size:,} bytes",
             f"Generated candidate name: {self.result.name}",
             "Original file name and folder: unavailable from signature carving.",

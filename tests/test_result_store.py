@@ -61,3 +61,33 @@ def test_result_store_keeps_wildcards_literal_and_excludes_saved_candidates() ->
         assert not saved[0].selected
     finally:
         store.close()
+
+
+def test_result_store_filters_saved_candidates_without_hiding_pending_results() -> None:
+    store = ScanResultStore()
+    try:
+        saved_id = store.add(_candidate("recovered_00001.jpg"))
+        store.add(_candidate("recovered_00002.jpg"))
+        store.commit()
+        store.set_saved_path(saved_id, "output/jpg/recovered_00001.jpg")
+
+        assert store.count("recovered") == 2
+        assert store.count("recovered", recovered_only=True) == 1
+        saved = store.page("recovered", "", 10, 0, recovered_only=True)
+        assert [item.name for item in saved] == ["recovered_00001.jpg"]
+        assert store.page("recovered", "", 10, 0)[1].path is None
+    finally:
+        store.close()
+
+
+def test_result_store_rejects_recovered_only_filter_for_existing_files() -> None:
+    store = ScanResultStore()
+    try:
+        try:
+            store.count("existing", recovered_only=True)
+        except ValueError as error:
+            assert "recovery results" in str(error)
+        else:
+            raise AssertionError("recovered-only filter accepted existing-file results")
+    finally:
+        store.close()

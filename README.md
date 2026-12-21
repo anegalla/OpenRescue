@@ -4,35 +4,35 @@
 
 OpenRescue is a free, offline-first data recovery experiment built with Python and CustomTkinter. Its goal is to make recovery approachable without ads, subscriptions, accounts, or cloud uploads.
 
-> **Early alpha — not production recovery software.** Current recovery is heuristic signature carving over a selected file or disk-image file. It has not been validated against real-world deleted data or physical drives. Do not rely on it as the only copy of a recovery attempt. When data is valuable, stop using the affected device and consult a qualified recovery professional.
+> **Early alpha — not production recovery software.** Recovery is heuristic signature carving over a disk-image file, or over a selected mounted Windows volume opened read-only. It has not been validated against real-world deleted data or physical drives. Do not rely on it as the only copy of a recovery attempt. When data is valuable, stop using the affected device and consult a qualified recovery professional.
 
 ## What currently works
 
-- Scans a user-selected disk-image file read-only and lets you filter, browse, and select candidate byte ranges.
-- Writes only selected candidates, after you review the results and choose a destination.
+- Scans a user-selected disk-image file, or a mounted Windows drive-letter volume, read-only and lets you filter, browse, and select candidate byte ranges.
+- Writes only selected candidates after review, into file-type subfolders under a destination you choose; the saved path is shown and can be opened from the result details.
 - Scans in buffered chunks instead of reading the complete source into memory.
 - Offers a separate filename-extension search for files that still exist in a selected folder/drive or across detected drives.
 - Keeps the complete result list in a temporary local database; existing-file search stores paths and sizes only and never copies or reads file contents.
 - Lets the user cancel either scan.
 - Avoids overwriting existing result filenames and verifies the source bytes before saving a selected candidate.
-- Checks that source and destination are not on the same detected volume.
+- Rejects a recovery destination on the same physical disk as a selected Windows volume; disk-image recovery rejects a destination on the same volume.
 - Previews supported images, PDF pages, Office/text content, and audio/video in-app; plays media audio when available.
 - Runs synthetic core tests on Windows, macOS, and Linux in GitHub Actions.
 
-The two scan modes are intentionally distinct: **disk-image recovery** scans raw image bytes for possible deleted-file content; **existing-file search** lists present files by extension and cannot recover deleted files. There is no live physical-disk carving or universal “recover everything” mode.
+The two scan modes are intentionally distinct: **deleted-file recovery** scans a disk image or a selected Windows drive-letter volume for possible deleted-file content; **existing-file search** lists present files by extension and cannot recover deleted files. Windows drive recovery is raw-volume signature carving, not filesystem-aware recovery, and requires sufficient permissions (usually running as administrator). There is no whole-device scan for unmounted disks or universal “recover everything” mode.
 
-Disk-image scans do not save candidate files automatically. Browse and filter the paginated results, select candidates, then choose a destination on a different detected volume. Candidate files may be partial or invalid. Result metadata is stored locally in a temporary database while the app runs; the database contains paths and scan metadata, not existing-file contents.
+Scans do not save candidates automatically. Browse and filter the paginated results, select candidates, and choose **Save selected files** to choose a destination on a different physical drive. The recovered-only checkbox shows saved files; turn it off to see all candidates. Files are saved under `<destination>\<type>\recovered_00001.<ext>` (using the platform's path separators); the completion message gives the destination, and **Open file location** opens a saved result's containing folder. Candidate files may be partial or invalid. Result metadata is stored locally in a temporary database while the app runs; the database contains paths and scan metadata, not existing-file contents.
 
 The scanner recognizes a collection of header/marker patterns for image, video, document, archive, audio, database, and executable formats. A recognized pattern is only a **candidate**: the output may be incomplete, mislabeled, corrupted, or unopenable. Some formats share signatures and cannot be distinguished without parsing their complete container structures.
 
-Select a result to inspect its location and metadata in the details pane, then choose **Preview** to inspect supported content without changing the source. Existing-file results show their current path. Carved candidates show the disk-image path and byte offset; signature carving cannot reconstruct a deleted file's original name or folder. Incomplete candidates may fail to preview or play. Preview parsers and media decoders process untrusted file data inside the app and are not sandboxed; never execute recovered files.
+Select a result to inspect its location and metadata in the details pane, then choose **Preview** to inspect supported content without changing the source. Existing-file results show their current path. Carved candidates show the disk-image or drive source and byte offset; signature carving cannot reconstruct a deleted file's original name or folder. Incomplete candidates may fail to preview or play. Preview parsers and media decoders process untrusted file data inside the app and are not sandboxed; never execute recovered files.
 
 ## Safety first
 
 1. Stop using the affected device immediately. New writes can overwrite deleted data.
 2. Do not install OpenRescue or save results onto the affected device.
-3. Use a disk image where possible. Physical-device discovery and safe raw-device access are not implemented yet.
-4. Choose a destination on a separate physical device. The current safety check compares volumes, not the underlying physical hardware; separate partitions on one physical disk may still be unsafe.
+3. Use a disk image where possible. Windows drive recovery reads only mounted drive-letter volumes, requires raw-device permission, and has not been validated against failing or unusual hardware.
+4. Choose a destination on a separate physical device. For Windows volume scans the app compares physical disk extents and blocks a destination on the same disk. For disk-image scans the safety check compares volumes; separate partitions on one physical disk may still be unsafe.
 5. Never execute recovered files. Treat all recovered data as untrusted.
 
 OpenRescue does not format, repair, initialize, or intentionally write to the source. It does not send scan data to a server. This is not a guarantee of successful recovery or protection against hardware failure.
@@ -41,11 +41,11 @@ OpenRescue does not format, repair, initialize, or intentionally write to the so
 
 | Area | Status |
 |---|---|
-| Windows 10/11 | Source code and core tests run in CI; full GUI and physical-drive behavior are not verified |
+| Windows 10/11 | Disk-image scans and core tests run in CI; selected mounted drive-letter volumes can be scanned read-only with sufficient permissions, but real-drive recovery is not validated |
 | macOS | Core tests run in CI; GUI and physical-drive behavior are not verified |
 | Linux | Core tests run in CI; GUI and physical-drive behavior are not verified |
 | NTFS, FAT32, exFAT, APFS, HFS+, ext4 | No filesystem metadata recovery implemented |
-| Physical disks for deleted-file recovery | Not opened by the application |
+| Unmounted physical disks/partitions | Not enumerated or opened; Windows recovery is limited to mounted fixed/removable drive letters |
 | Existing file search | Selected folders/drives; all detected local drives can be searched |
 
 On Windows, the all-drives search enumerates fixed and removable drive letters and skips network drives. On macOS/Linux it starts at the filesystem root and prunes common virtual/system paths; mounted volumes may also be traversed. Permission-restricted locations are counted as skipped. This is a filename-extension search only, not a deleted-file scan.

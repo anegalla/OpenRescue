@@ -7,6 +7,11 @@ from pathlib import Path
 
 from recovery.models import ScanCancelled, ScanResult
 from recovery.signatures import Signature, signatures_for
+from recovery.source_io import open_recovery_source
+from recovery.windows_volume import (
+    is_windows_volume_device_path,
+    windows_volume_size,
+)
 
 
 def validate_candidate(signature: Signature, data: bytes) -> tuple[str, bool]:
@@ -45,11 +50,14 @@ class RecoveryEngine:
         file_type: str,
         progress: Callable[[float, str, int], None] | None = None,
     ) -> Iterator[ScanResult]:
-        source_path = Path(source)
-        if not source_path.exists():
-            raise FileNotFoundError("The selected source no longer exists.")
-
-        size = source_path.stat().st_size
+        is_volume = is_windows_volume_device_path(source)
+        if is_volume:
+            size = windows_volume_size(source)
+        else:
+            source_path = Path(source)
+            if not source_path.exists():
+                raise FileNotFoundError("The selected source no longer exists.")
+            size = source_path.stat().st_size
         if size <= 0:
             raise OSError("The selected source is empty or is not readable as a file.")
 
@@ -69,7 +77,7 @@ class RecoveryEngine:
             ),
         )
 
-        with source_path.open("rb", buffering=0) as stream:
+        with open_recovery_source(source) as stream:
             absolute_offset = 0
             while not self.cancel_event.is_set():
                 chunk = stream.read(self.chunk_size)
@@ -109,7 +117,7 @@ class RecoveryEngine:
                             digest = hashlib.sha256(candidate).hexdigest()
                             yield ScanResult(
                                 path=None,
-                                source_path=str(source_path),
+                                source_path=source,
                                 name=f"recovered_{found:05d}.{extension}",
                                 extension=extension,
                                 size=len(candidate),
@@ -142,7 +150,6 @@ class RecoveryEngine:
         ):
             raise ValueError("This result is not a recoverable disk-image candidate.")
 
-        source = Path(candidate.source_path)
         folder = Path(destination) / candidate.extension
         folder.mkdir(parents=True, exist_ok=True)
         output = folder / candidate.name
@@ -154,7 +161,7 @@ class RecoveryEngine:
         output_created = False
         digest = hashlib.sha256()
         try:
-            with source.open("rb") as source_file:
+            with open_recovery_source(candidate.source_path) as source_file:
                 source_file.seek(candidate.offset)
                 with output.open("xb") as recovered:
                     output_created = True

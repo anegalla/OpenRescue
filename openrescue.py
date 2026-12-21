@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 import sqlite3
@@ -15,6 +18,11 @@ from recovery.file_search import ExistingFileScanner, local_scan_roots
 from recovery.models import ScanCancelled, ScanResult
 from recovery.preview_dialog import PreviewDialog
 from recovery.result_store import ScanResultStore
+from recovery.windows_volume import (
+    WindowsVolume,
+    is_windows_volume_device_path,
+    list_windows_volumes,
+)
 from security.safe_io import validate_source_destination
 
 
@@ -57,6 +65,7 @@ class OpenRescueApp(ctk.CTk):
         self.total_found = 0
         self.directories_skipped = 0
         self.source_path: str | None = None
+        self.source_display = ""
         self.scan_roots: tuple[Path, ...] = ()
         self.scan_mode: str | None = None
         self.scan_category = "Everything"
@@ -69,6 +78,7 @@ class OpenRescueApp(ctk.CTk):
         self.current_page = "home"
         self.focused_result_id: int | None = None
         self.focused_result: ScanResult | None = None
+        self.recovered_only_var = tk.BooleanVar(value=False)
         self.result_row_frames: dict[int, ctk.CTkFrame] = {}
         self._build_explorer_ui()
 
@@ -195,8 +205,8 @@ class OpenRescueApp(ctk.CTk):
             row=0,
             column=0,
             title="Recover deleted files",
-            description="Have a disk image of the drive? Scan it for possible deleted-file content.",
-            button_text="Choose disk image",
+            description="Scan a disk image or a Windows drive for possible deleted-file content.",
+            button_text="Choose recovery source",
             command=self.start_image_recovery,
         )
         self._add_task_card(
@@ -299,7 +309,7 @@ class OpenRescueApp(ctk.CTk):
     def _build_results_page(self) -> None:
         self.results_frame = ctk.CTkFrame(self.page_container, fg_color="transparent")
         self.results_frame.grid_columnconfigure(0, weight=1)
-        self.results_frame.grid_rowconfigure(2, weight=1)
+        self.results_frame.grid_rowconfigure(3, weight=1)
         self.results_title = ctk.CTkLabel(
             self.results_frame,
             text="Results",
@@ -312,8 +322,19 @@ class OpenRescueApp(ctk.CTk):
         )
         self.results_summary.grid(row=1, column=0, sticky="ew", pady=(0, 10))
 
+        self.recovery_filter_bar = ctk.CTkFrame(self.results_frame, fg_color="transparent")
+        self.recovery_filter_bar.grid(row=2, column=0, sticky="ew", pady=(0, 8))
+        self.recovered_only_checkbox = ctk.CTkCheckBox(
+            self.recovery_filter_bar,
+            text="Show recovered (saved) files only — off shows all candidates",
+            variable=self.recovered_only_var,
+            command=self.on_recovery_filter_changed,
+        )
+        self.recovered_only_checkbox.pack(side="left")
+        self.recovery_filter_bar.grid_remove()
+
         workspace = ctk.CTkFrame(self.results_frame, fg_color="transparent")
-        workspace.grid(row=2, column=0, sticky="nsew")
+        workspace.grid(row=3, column=0, sticky="nsew")
         workspace.grid_columnconfigure(0, weight=3)
         workspace.grid_columnconfigure(1, weight=1, minsize=250)
         workspace.grid_rowconfigure(0, weight=1)
@@ -366,7 +387,7 @@ class OpenRescueApp(ctk.CTk):
         self.clear_filtered_btn.grid(row=0, column=1, padx=4)
         self.recover_selected_btn = ctk.CTkButton(
             self.selection_controls,
-            text="Recover selected",
+            text="Save selected files",
             width=150,
             command=self.recover_selected,
         )
@@ -415,6 +436,15 @@ class OpenRescueApp(ctk.CTk):
             state="disabled",
         )
         self.preview_selected_btn.pack(fill="x", padx=14, pady=(8, 4))
+        self.open_file_location_btn = ctk.CTkButton(
+            self.detail_panel,
+            text="Open file location",
+            command=self.open_focused_file_location,
+            state="disabled",
+            fg_color="transparent",
+            border_width=1,
+        )
+        self.open_file_location_btn.pack(fill="x", padx=14, pady=(4, 4))
         self.recovery_notice = ctk.CTkLabel(
             self.detail_panel,
             text="Candidates are unverified. Review before recovering.",
@@ -493,25 +523,158 @@ class OpenRescueApp(ctk.CTk):
         return self.category_choice.get()
 
     def start_image_recovery(self) -> None:
-        warning = (
-            "Deleted-file recovery is currently available only from a disk-image file, not a live drive.\n\n"
-            "Stop using the affected drive immediately. Save recovered candidates to a different physical "
-            "device. OpenRescue does not guarantee complete or valid recovery."
-        )
-        if not messagebox.askokcancel("Recover from a disk image", warning):
-            return
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Choose recovery source")
+        dialog.geometry("700x540")
+        dialog.resizable(False, False)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.grid_columnconfigure(0, weight=1)
 
+        ctk.CTkLabel(
+            dialog,
+            text="Where should OpenRescue look for deleted files?",
+            font=ctk.CTkFont(size=22, weight="bold"),
+            anchor="w",
+        ).grid(row=0, column=0, sticky="ew", padx=24, pady=(22, 6))
+        ctk.CTkLabel(
+            dialog,
+            text="Choose a disk image, or scan a Windows drive directly. The source is read-only; save recovered files to another physical drive.",
+            wraplength=640,
+            justify="left",
+            text_color="gray",
+            anchor="w",
+        ).grid(row=1, column=0, sticky="ew", padx=24, pady=(0, 12))
+
+        image_card = ctk.CTkFrame(dialog, corner_radius=10)
+        image_card.grid(row=2, column=0, sticky="ew", padx=20, pady=8)
+        ctk.CTkLabel(
+            image_card,
+            text="Disk image",
+            font=ctk.CTkFont(size=17, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(14, 4))
+        ctk.CTkLabel(
+            image_card,
+            text="Use an image file (.img, .dd, .raw, .dmg, .vhd, .vhdx, or .iso).",
+            text_color="gray",
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(0, 8))
+        ctk.CTkButton(
+            image_card,
+            text="Choose disk image...",
+            command=lambda: self.choose_disk_image(dialog),
+        ).pack(anchor="w", padx=16, pady=(0, 14))
+
+        volume_card = ctk.CTkFrame(dialog, corner_radius=10)
+        volume_card.grid(row=3, column=0, sticky="ew", padx=20, pady=8)
+        ctk.CTkLabel(
+            volume_card,
+            text="Windows drive or partition",
+            font=ctk.CTkFont(size=17, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(14, 4))
+        if os.name == "nt":
+            try:
+                volumes = list_windows_volumes()
+            except OSError as error:
+                messagebox.showerror(
+                    "Could not list Windows drives", str(error), parent=dialog
+                )
+                volumes = []
+            if volumes:
+                volume_by_name = {volume.display_name: volume for volume in volumes}
+                selector = ctk.CTkOptionMenu(
+                    volume_card,
+                    values=["Select a drive"] + list(volume_by_name),
+                    width=390,
+                )
+                selector.set("Select a drive")
+                selector.pack(anchor="w", padx=16, pady=(2, 8))
+                scan_volume_btn = ctk.CTkButton(
+                    volume_card,
+                    text="Scan selected drive",
+                    state="disabled",
+                    command=lambda: self.start_volume_recovery(
+                        dialog, volume_by_name.get(selector.get())
+                    ),
+                )
+                scan_volume_btn.pack(anchor="w", padx=16, pady=(0, 14))
+                selector.configure(
+                    command=lambda value: scan_volume_btn.configure(
+                        state="normal" if value in volume_by_name else "disabled"
+                    )
+                )
+            else:
+                ctk.CTkLabel(
+                    volume_card,
+                    text="No fixed or removable Windows drives could be read. You can still choose a disk image.",
+                    text_color="gray",
+                    wraplength=620,
+                    justify="left",
+                    anchor="w",
+                ).pack(fill="x", padx=16, pady=(4, 14))
+        else:
+            ctk.CTkLabel(
+                volume_card,
+                text="Direct drive scanning is currently available on Windows only. You can still choose a disk image.",
+                text_color="gray",
+                wraplength=620,
+                justify="left",
+                anchor="w",
+            ).pack(fill="x", padx=16, pady=(4, 14))
+
+        ctk.CTkButton(
+            dialog,
+            text="Cancel",
+            fg_color="transparent",
+            border_width=1,
+            command=dialog.destroy,
+        ).grid(row=4, column=0, sticky="e", padx=24, pady=(8, 18))
+
+    def choose_disk_image(self, dialog: ctk.CTkToplevel) -> None:
+        warning = (
+            "This scans a disk-image file for possible deleted-file content. It does not open a live drive.\n\n"
+            "Stop using the affected drive if possible. Save recovered candidates to a different physical "
+            "device. Candidates may be partial or invalid."
+        )
+        if not messagebox.askokcancel("Recover from a disk image", warning, parent=dialog):
+            return
         source = filedialog.askopenfilename(
-            title="Select a disk-image file (not a drive or ordinary document)",
+            title="Select a disk-image file",
             filetypes=[
                 ("Disk images", "*.img *.dd *.raw *.dmg *.vhd *.vhdx *.iso"),
                 ("All files", "*.*"),
             ],
+            parent=dialog,
         )
         if not source:
             return
 
+        dialog.destroy()
         self.source_path = source
+        self.source_display = f"Disk image: {source}"
+        self.scan_roots = ()
+        self.scan_mode = "recovery"
+        self.begin_scan()
+
+    def start_volume_recovery(
+        self, dialog: ctk.CTkToplevel, volume: WindowsVolume | None
+    ) -> None:
+        if volume is None:
+            return
+        warning = (
+            f"OpenRescue will read raw bytes from {volume.display_name} without writing to that drive. "
+            "This can take a long time. Windows may require OpenRescue to run as administrator.\n\n"
+            "Stop using the affected drive if possible. Recover files only to a different physical drive. "
+            "Candidates are not guaranteed to be complete or valid."
+        )
+        if not messagebox.askokcancel("Scan this drive read-only?", warning, parent=dialog):
+            return
+
+        dialog.destroy()
+        self.source_path = volume.device_path
+        self.source_display = f"{volume.root} ({volume.label})"
         self.scan_roots = ()
         self.scan_mode = "recovery"
         self.begin_scan()
@@ -562,7 +725,7 @@ class OpenRescueApp(ctk.CTk):
             child.destroy()
         self.result_row_frames.clear()
         if self.scan_mode == "recovery":
-            self.scan_title.configure(text="Recovering candidates from disk image")
+            self.scan_title.configure(text=f"Recovering candidates from {self.source_display}")
             self.progress_bar.pack(pady=10)
             self.status_label.configure(text="Checking the disk image...")
             self.cancel_btn.configure(text="Stop scan")
@@ -606,9 +769,15 @@ class OpenRescueApp(ctk.CTk):
         except ScanCancelled:
             cancelled = True
         except PermissionError:
-            self.scan_error = (
-                "The scan could not continue because a source location was inaccessible; check drive permissions."
-            )
+            if is_windows_volume_device_path(self.source_path or ""):
+                self.scan_error = (
+                    "Windows denied raw drive access. Run OpenRescue as administrator and try again. "
+                    "The drive was not opened for writing."
+                )
+            else:
+                self.scan_error = (
+                    "The scan could not continue because the source was inaccessible; check file permissions."
+                )
         except Exception as error:
             self.scan_error = str(error)
         finally:
@@ -654,6 +823,8 @@ class OpenRescueApp(ctk.CTk):
         heading = "Recovery candidates" if is_recovery else "Existing files found"
         self.results_title.configure(text=heading)
         lines = [f"{'Candidates' if is_recovery else 'Matching files'} found: {self.total_found}."]
+        if is_recovery and self.source_display:
+            lines.insert(0, f"Source: {self.source_display} (read-only)")
         if cancelled:
             lines.append("Scan stopped by user; results may be incomplete.")
         if self.directories_skipped:
@@ -680,15 +851,20 @@ class OpenRescueApp(ctk.CTk):
         self.selection_controls.grid_remove()
         self.selection_status.configure(text="")
         if is_recovery:
+            self.recovered_only_var.set(False)
+            self.recovered_only_checkbox.configure(state="normal")
+            self.recovery_filter_bar.grid()
             self.selection_controls.grid()
             self.recovery_notice.pack(
                 fill="x", padx=14, pady=(4, 8), before=self.back_home_btn
             )
         else:
+            self.recovery_filter_bar.grid_remove()
             self.recovery_notice.pack_forget()
         if self.result_store_error:
             self.selection_controls.grid_remove()
             self.results_filter.configure(state="disabled")
+            self.recovered_only_checkbox.configure(state="disabled")
             self.previous_page_btn.configure(state="disabled")
             self.next_page_btn.configure(state="disabled")
             self.select_filtered_btn.configure(state="disabled")
@@ -710,8 +886,9 @@ class OpenRescueApp(ctk.CTk):
             return
         mode = "recovered" if self.scan_mode == "recovery" else "existing"
         query = self.results_filter.get()
+        recovered_only = mode == "recovered" and self.recovered_only_var.get()
         retained_id = self.focused_result_id
-        total = self.result_store.count(mode, query)
+        total = self.result_store.count(mode, query, recovered_only)
         page_count = (total + self.page_size - 1) // self.page_size
         if page_count and self.result_page >= page_count:
             self.result_page = page_count - 1
@@ -720,7 +897,11 @@ class OpenRescueApp(ctk.CTk):
         self.result_row_frames.clear()
 
         results = self.result_store.page(
-            mode, query, self.page_size, self.result_page * self.page_size
+            mode,
+            query,
+            self.page_size,
+            self.result_page * self.page_size,
+            recovered_only,
         )
         for row_index, item in enumerate(results):
             row = ctk.CTkFrame(self.results_list, corner_radius=6)
@@ -785,15 +966,35 @@ class OpenRescueApp(ctk.CTk):
         )
         if mode == "recovered":
             selected_count = self.result_store.selected_count()
-            self.selection_status.configure(text=f"{selected_count:,} candidate(s) selected.")
+            if recovered_only:
+                self.selection_status.configure(
+                    text=f"Showing {total:,} recovered/saved file(s). Turn off the filter to select candidates."
+                )
+                self.select_filtered_btn.configure(state="disabled")
+                self.clear_filtered_btn.configure(state="disabled")
+            else:
+                self.selection_status.configure(
+                    text=f"{selected_count:,} candidate(s) selected."
+                )
+                selection_state = "disabled" if self.saving else "normal"
+                self.select_filtered_btn.configure(state=selection_state)
+                self.clear_filtered_btn.configure(state=selection_state)
             self.recover_selected_btn.configure(
-                state="normal" if selected_count and not self.saving else "disabled"
+                state=(
+                    "normal"
+                    if selected_count and not self.saving and not recovered_only
+                    else "disabled"
+                )
             )
         if not results:
             ctk.CTkLabel(
                 self.results_list,
                 text=(
-                    "No matching files. Try another file type or clear the search."
+                    "No recovered files match this search."
+                    if recovered_only and query
+                    else "No recovered files yet. Turn off the filter to see all candidates."
+                    if recovered_only
+                    else "No matching files. Try another file type or clear the search."
                     if query
                     else "No files were found in this scan."
                 ),
@@ -806,6 +1007,12 @@ class OpenRescueApp(ctk.CTk):
             results[0],
         )
         self.select_result(focused)
+
+    def on_recovery_filter_changed(self) -> None:
+        if self.scan_mode != "recovery" or self.saving:
+            return
+        self.result_page = 0
+        self.refresh_results()
 
     @staticmethod
     def _result_key(item: ScanResult) -> int:
@@ -823,7 +1030,12 @@ class OpenRescueApp(ctk.CTk):
     @staticmethod
     def _result_location_summary(item: ScanResult, mode: str) -> str:
         if mode == "recovered":
-            source_name = Path(item.source_path).name if item.source_path else "Disk image"
+            if item.path is not None:
+                return str(Path(item.path).parent)
+            if item.source_path and is_windows_volume_device_path(item.source_path):
+                source_name = f"Drive {item.source_path[4:6]}:"
+            else:
+                source_name = Path(item.source_path).name if item.source_path else "Disk image"
             offset = f"0x{item.offset:X}" if item.offset is not None else "unknown offset"
             return f"{source_name} at {offset}"
         return str(Path(item.path).parent) if item.path else "Location unavailable"
@@ -841,6 +1053,7 @@ class OpenRescueApp(ctk.CTk):
             self.detail_info.configure(state="disabled")
             self.detail_notice.configure(text="")
             self.preview_selected_btn.configure(state="disabled")
+            self.open_file_location_btn.configure(state="disabled")
             return
 
         row = self.result_row_frames.get(self._result_key(item))
@@ -849,13 +1062,25 @@ class OpenRescueApp(ctk.CTk):
         is_recovery = item.mode == "recovered"
         self.detail_name_label.configure(text=item.name)
         self.detail_kind_label.configure(
-            text="Recovery candidate" if is_recovery else "Existing file"
+            text=(
+                "Recovered file"
+                if is_recovery and item.path is not None
+                else "Recovery candidate"
+                if is_recovery
+                else "Existing file"
+            )
         )
         details = [f"Type: .{item.extension}", f"Size: {item.size:,} bytes"]
         if is_recovery:
+            source_label = (
+                "Scanned volume"
+                if item.source_path and is_windows_volume_device_path(item.source_path)
+                else "Disk image"
+            )
             details.extend(
                 [
-                    f"Disk image: {item.source_path or 'Unavailable'}",
+                    f"{source_label}: "
+                    f"{self.source_display or item.source_path or 'Unavailable'}",
                     f"Byte offset: {item.offset if item.offset is not None else 'Unavailable'}",
                     f"Boundary confidence: {item.confidence or 'unverified'}",
                 ]
@@ -875,6 +1100,27 @@ class OpenRescueApp(ctk.CTk):
         self.detail_info.insert("1.0", "\n".join(details))
         self.detail_info.configure(state="disabled")
         self.preview_selected_btn.configure(state="normal")
+        self.open_file_location_btn.configure(
+            state="normal" if item.path is not None else "disabled"
+        )
+
+    def open_focused_file_location(self) -> None:
+        item = self.focused_result
+        if item is None or item.path is None:
+            return
+        folder = str(Path(item.path).parent)
+        try:
+            if sys.platform == "win32":
+                subprocess.Popen(["explorer.exe", folder])
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", folder])
+            else:
+                subprocess.Popen(["xdg-open", folder])
+        except OSError as error:
+            messagebox.showerror(
+                "Could not open file location",
+                f"The file is saved at:\n{item.path}\n\n{error}",
+            )
 
     def toggle_candidate_selection(self, item: ScanResult, selected: bool) -> None:
         self.select_result(item)
@@ -886,7 +1132,7 @@ class OpenRescueApp(ctk.CTk):
             self.refresh_results()
 
     def set_filtered_selection(self, selected: bool) -> None:
-        if self.scan_mode == "recovery":
+        if self.scan_mode == "recovery" and not self.recovered_only_var.get():
             self.result_store.set_selection(
                 "recovered", self.results_filter.get(), selected
             )
@@ -910,7 +1156,7 @@ class OpenRescueApp(ctk.CTk):
             messagebox.showerror("Source unavailable", "The disk-image source is no longer available.")
             return
         if not messagebox.askokcancel(
-            "Recover selected candidates",
+            "Save selected candidates",
             f"Save {selected_count:,} selected candidate(s) to a different physical device? "
             "Candidates may be partial or invalid files.",
         ):
@@ -956,13 +1202,22 @@ class OpenRescueApp(ctk.CTk):
             self.result_store_error = str(error)
             failed += 1
             errors.append(f"Could not read the selected-results database: {error}")
-        self.after(0, lambda: self.save_complete(saved, failed, errors))
+        self.after(0, lambda: self.save_complete(saved, failed, errors, destination))
 
-    def save_complete(self, saved: int, failed: int, errors: list[str]) -> None:
+    def save_complete(
+        self, saved: int, failed: int, errors: list[str], destination: str
+    ) -> None:
         self.saving = False
         if self.closing_requested:
             self.wait_for_workers()
             return
+        if saved:
+            self.results_summary.configure(
+                text=(
+                    f"{self.results_summary.cget('text')}\n"
+                    f"Saved {saved:,} file(s) under: {destination}"
+                )
+            )
         if self.result_store_error:
             self.results_summary.configure(
                 text=f"{self.results_summary.cget('text')}\nResults database issue: {self.result_store_error}"
@@ -986,10 +1241,16 @@ class OpenRescueApp(ctk.CTk):
                 details += f"\n... and {failed - len(errors)} more failure(s)."
             messagebox.showwarning(
                 "Recovery finished with issues",
-                f"Saved: {saved}\nFailed: {failed}\n\n{details}",
+                f"Saved: {saved}\nFailed: {failed}\nOutput folder: {destination}\n\n{details}",
             )
         else:
-            messagebox.showinfo("Recovery complete", f"Saved {saved} selected candidate(s).")
+            messagebox.showinfo(
+                "Recovery complete",
+                f"Saved {saved} selected candidate(s).\n\n"
+                f"Output folder: {destination}\n"
+                "Files are organized into subfolders by file type. Select a saved result and use "
+                "Open file location to find it.",
+            )
 
     def set_result_controls_enabled(self, enabled: bool) -> None:
         state = "normal" if enabled else "disabled"
@@ -1002,6 +1263,8 @@ class OpenRescueApp(ctk.CTk):
             self.recover_selected_btn,
             self.back_home_btn,
             self.preview_selected_btn,
+            self.open_file_location_btn,
+            self.recovered_only_checkbox,
         ):
             widget.configure(state=state)
         for row in self.results_list.winfo_children():

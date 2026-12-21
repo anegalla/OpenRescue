@@ -8,11 +8,13 @@ OpenRescue is an early alpha and may not recover usable files. If the files are 
 
 ## Choose the right scan
 
-### Recover deleted files from a disk image
+### Recover deleted files from a disk image or Windows drive
 
-This mode scans bytes in a disk-image file for possible deleted-file content. It does not open a live physical disk, and scanning does not write candidate files.
+Choose either a disk-image file or a mounted Windows drive letter in the recovery-source window. The image option opens a file picker; the drive option scans the selected volume directly and is available on Windows only. Direct drive access usually requires running OpenRescue as administrator. The source is opened read-only; the scan does not write candidate files. Unmounted disks/partitions and filesystem metadata recovery are not supported.
 
-When the scan finishes, browse results 100 at a time in the file-list view. Select a row to inspect its location and metadata in the details pane. Filter by file name or path, select individual candidates, or select all results matching the current filter. Use **Recover selected** only after reviewing the candidates; then choose a destination on a different detected volume. Separate partitions on one physical disk may still be unsafe. OpenRescue rereads each selected byte range and checks its hash before saving it. Candidates may still be partial or invalid.
+When the scan finishes, browse results 100 at a time in the file-list view. Select a row to inspect its source and byte offset in the details pane. Filter by name or source, select individual candidates, or select all results matching the current filter. Choose **Save selected files** after reviewing candidates, then choose an output folder on a different physical drive. Turn on **Show recovered (saved) files only** to view files already saved; turn it off to see all candidates. Windows drive scans reject destinations on the same physical disk; disk-image scans reject destinations on the same volume. OpenRescue rereads each selected byte range and checks its hash before saving it. Candidate files may be partial or invalid, and their original names/folders cannot be reconstructed.
+
+After saving, the completion message shows the output folder. Files are organized into subfolders by type and use generated names such as `recovered_00001.jpg`. Select a saved result and choose **Open file location** to open its containing folder. The folder picker is for the output destination, not the recovery source.
 
 ### Find files that still exist
 
@@ -22,7 +24,7 @@ Result paths and candidate metadata are kept in a local temporary database while
 
 ## Preview a result
 
-Select a result and choose **Preview** in the details pane to inspect supported images, PDF pages, Office/text content, or play detected audio/video in the app. Existing-file results show the current file path. Carved candidates show the source disk-image path and byte offset; the original deleted name and folder cannot be recovered by signature carving. Office previews extract text rather than reproducing document layout. A partial candidate may not preview or play.
+Select a result and choose **Preview** in the details pane to inspect supported images, PDF pages, Office/text content, or play detected audio/video in the app. Existing-file results show the current file path. Carved candidates show the source image/drive and byte offset; the original deleted name and folder cannot be recovered by signature carving. Office previews extract text rather than reproducing document layout. A partial candidate may not preview or play.
 
 Previews do not intentionally modify source files. Parsers and media decoders process untrusted data inside the app and are not sandboxed. Do not execute recovered files. Audio playback requires a working output device.
 

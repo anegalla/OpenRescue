@@ -81,8 +81,14 @@ class ScanResultStore:
             self._connection.commit()
             self._pending_inserts = 0
 
-    def count(self, mode: str, query: str = "") -> int:
+    def count(
+        self, mode: str, query: str = "", recovered_only: bool = False
+    ) -> int:
         where, values = self._filter(mode, query)
+        if recovered_only:
+            if mode != "recovered":
+                raise ValueError("The recovered-only filter applies to recovery results.")
+            where += " AND path IS NOT NULL"
         with self._lock:
             row = self._connection.execute(
                 f"SELECT COUNT(*) FROM results WHERE {where}", values
@@ -95,8 +101,13 @@ class ScanResultStore:
         query: str,
         limit: int,
         offset: int,
+        recovered_only: bool = False,
     ) -> list[ScanResult]:
         where, values = self._filter(mode, query)
+        if recovered_only:
+            if mode != "recovered":
+                raise ValueError("The recovered-only filter applies to recovery results.")
+            where += " AND path IS NOT NULL"
         with self._lock:
             rows = self._connection.execute(
                 f"""
