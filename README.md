@@ -16,6 +16,7 @@ OpenRescue is a free, offline-first data recovery experiment built with Python a
 - Lets the user cancel either scan.
 - Avoids overwriting existing result filenames and verifies the source bytes before saving a selected candidate.
 - Checks that source and destination are not on the same detected volume.
+- Previews supported images, PDF pages, Office/text content, and audio/video in-app; plays media audio when available.
 - Runs synthetic core tests on Windows, macOS, and Linux in GitHub Actions.
 
 The two scan modes are intentionally distinct: **disk-image recovery** scans raw image bytes for possible deleted-file content; **existing-file search** lists present files by extension and cannot recover deleted files. There is no live physical-disk carving or universal “recover everything” mode.
@@ -23,6 +24,8 @@ The two scan modes are intentionally distinct: **disk-image recovery** scans raw
 Disk-image scans do not save candidate files automatically. Browse and filter the paginated results, select candidates, then choose a destination on a different detected volume. Candidate files may be partial or invalid. Result metadata is stored locally in a temporary database while the app runs; the database contains paths and scan metadata, not existing-file contents.
 
 The scanner recognizes a collection of header/marker patterns for image, video, document, archive, audio, database, and executable formats. A recognized pattern is only a **candidate**: the output may be incomplete, mislabeled, corrupted, or unopenable. Some formats share signatures and cannot be distinguished without parsing their complete container structures.
+
+Select a result to inspect its location and metadata in the details pane, then choose **Preview** to inspect supported content without changing the source. Existing-file results show their current path. Carved candidates show the disk-image path and byte offset; signature carving cannot reconstruct a deleted file's original name or folder. Incomplete candidates may fail to preview or play. Preview parsers and media decoders process untrusted file data inside the app and are not sandboxed; never execute recovered files.
 
 ## Safety first
 
@@ -46,6 +49,8 @@ OpenRescue does not format, repair, initialize, or intentionally write to the so
 | Existing file search | Selected folders/drives; all detected local drives can be searched |
 
 On Windows, the all-drives search enumerates fixed and removable drive letters and skips network drives. On macOS/Linux it starts at the filesystem root and prunes common virtual/system paths; mounted volumes may also be traversed. Permission-restricted locations are counted as skipped. This is a filename-extension search only, not a deleted-file scan.
+
+Preview support depends on the format and the integrity of the result. Images, PDF pages, common Office document text, RTF, plain text, and detected audio/video streams are supported. Office previews extract text only; they do not reproduce the original layout. Audio playback requires a working output device. On some Linux distributions, install the PortAudio runtime library (for example `libportaudio2` on Debian/Ubuntu) if audio playback reports that PortAudio is unavailable.
 
 ## File formats
 

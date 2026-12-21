@@ -13,6 +13,16 @@ license-files = ["LICENSE"]
 dependencies = [
     "customtkinter>=5.2,<6",
     "Pillow>=11,<12",
+    "pillow-heif>=1,<2",
+    "numpy>=2,<3",
+    "av>=14,<15; python_version < '3.12'",
+    "av>=19,<20; python_version >= '3.12'",
+    "sounddevice>=0.5,<1",
+    "pypdfium2>=5,<6",
+    "python-docx>=1.1,<2",
+    "openpyxl>=3.1,<4",
+    "python-pptx>=1,<2",
+    "striprtf>=0.0.29,<1",
 ]
 
 [project.optional-dependencies]

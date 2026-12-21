@@ -65,3 +65,10 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 - NTFS/FAT32/exFAT/APFS/HFS+/ext4 metadata recovery: **NOT IMPLEMENTED**.
 - macOS/Linux/Windows hardware scan verification: **BLOCKED BY PLATFORM OR HARDWARE LIMITATIONS**.
 - CI checks on Windows/macOS/Linux: **IMPLEMENTED BUT NOT FULLY VERIFIED**; Windows and Ubuntu pass, macOS result is pending.
+
+## In-app preview update
+
+- Result rows now open a read-only preview showing an existing file's current path or a carved candidate's source-image path and byte offset. Signature carving still cannot reconstruct original deleted names or folders.
+- Synthetic preview coverage includes PNG, multi-page PDF page rendering, DOCX/XLSX/PPTX text extraction, plain text/HTML, carved-source hash validation, Office archive expansion limits, audio decoding to a fake output device, playback stop cleanup, and video frame decoding.
+- Preview parsers and media decoders process untrusted files in-process and are not sandboxed. Real hardware audio output and the desktop preview dialogs have not been manually exercised.
+- Current local validation: `python -m pytest -q` passes 18 tests; `python -m compileall -q recovery openrescue.py tests`, `pip check`, and a wheel build pass. Python 3.10 binary dependency resolution was dry-run on Windows x64, Linux x64, and macOS ARM64; Python 3.10 runtime tests were not run.

@@ -19,6 +19,9 @@ The separate existing-file search checks names/extensions and file sizes in sele
 - Validate all internal checksums, tables, codecs, or document structures.
 - Provide tested filesystem-aware recovery for NTFS, FAT32, exFAT, APFS, HFS+, or ext4.
 - Guarantee source and destination are separate physical disks; it compares volumes only.
+- Guarantee a carved candidate is complete enough to preview or play.
+
+Previews support selected image, PDF, Office-text, RTF, plain-text, and media formats. Office content is shown as extracted text, not with its original layout. Preview libraries and media decoders process untrusted files inside the application; they are not isolated in a sandbox. Audio playback also depends on an available system audio device and runtime.
 
 ## Why file extensions are not a support guarantee
 

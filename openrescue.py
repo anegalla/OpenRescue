@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlite3
 import tkinter as tk
 from tkinter import filedialog, messagebox
+from typing import Callable
 
 import customtkinter as ctk
 from PIL import Image, ImageTk
@@ -12,6 +13,7 @@ from PIL import Image, ImageTk
 from recovery.carving import RecoveryEngine
 from recovery.file_search import ExistingFileScanner, local_scan_roots
 from recovery.models import ScanCancelled, ScanResult
+from recovery.preview_dialog import PreviewDialog
 from recovery.result_store import ScanResultStore
 from security.safe_io import validate_source_destination
 
@@ -24,8 +26,9 @@ class OpenRescueApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
         self.title("OpenRescue - Free Data Recovery")
-        self.geometry("760x760")
-        self.resizable(False, False)
+        self.geometry("1240x800")
+        self.minsize(980, 640)
+        self.resizable(True, True)
         self.protocol("WM_DELETE_WINDOW", self.close_app)
 
         icon_directory = Path(__file__).resolve().parent / "resources"
@@ -63,108 +66,278 @@ class OpenRescueApp(ctk.CTk):
         self.existing_scanner: ExistingFileScanner | None = None
         self.scan_thread: threading.Thread | None = None
         self.save_thread: threading.Thread | None = None
+        self.current_page = "home"
+        self.focused_result_id: int | None = None
+        self.focused_result: ScanResult | None = None
+        self.result_row_frames: dict[int, ctk.CTkFrame] = {}
+        self._build_explorer_ui()
 
-        self.home_frame = ctk.CTkFrame(self, fg_color="transparent")
-        self.home_frame.pack(expand=True, fill="both", padx=40, pady=35)
+    def _build_explorer_ui(self) -> None:
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
 
+        self.sidebar = ctk.CTkFrame(self, width=210, corner_radius=0)
+        self.sidebar.grid(row=0, column=0, sticky="ns")
+        self.sidebar.grid_propagate(False)
         ctk.CTkLabel(
-            self.home_frame,
-            text="100% Free. No Ads. Files stay on your computer.",
+            self.sidebar,
+            text="OpenRescue",
+            font=ctk.CTkFont(size=23, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=18, pady=(22, 0))
+        ctk.CTkLabel(
+            self.sidebar,
+            text="Data recovery",
             text_color="gray",
-        ).pack(pady=(0, 20))
+            anchor="w",
+        ).pack(fill="x", padx=18, pady=(0, 20))
+
+        self.nav_buttons: dict[str, ctk.CTkButton] = {}
+        navigation = (
+            ("Home", "home", self.go_home),
+            ("Recover deleted", "recover", self.start_image_recovery),
+            ("Find in a folder", "folder", self.start_existing_folder_scan),
+            ("Search all drives", "all_drives", self.start_all_drives_scan),
+            ("Results", "results", self.show_results),
+        )
+        for label, key, command in navigation:
+            button = ctk.CTkButton(
+                self.sidebar,
+                text=label,
+                anchor="w",
+                height=40,
+                fg_color="transparent",
+                text_color=("gray10", "gray90"),
+                hover_color=("gray85", "gray25"),
+                command=command,
+            )
+            button.pack(fill="x", padx=10, pady=3)
+            self.nav_buttons[key] = button
+        self.nav_buttons["results"].configure(state="disabled")
+
+        ctk.CTkFrame(self.sidebar, height=1, fg_color=("gray80", "gray30")).pack(
+            fill="x", padx=14, pady=(18, 12)
+        )
         ctk.CTkLabel(
-            self.home_frame,
-            text="Let's find your lost files.",
-            font=ctk.CTkFont(size=28, weight="bold"),
-        ).pack(pady=(0, 8))
-        ctk.CTkLabel(
-            self.home_frame,
-            text="Pick what you want to scan. Deleted-file recovery and finding existing files are different.",
-            wraplength=640,
-        ).pack(pady=(0, 12))
+            self.sidebar,
+            text="Deleted-file recovery uses a disk image. Save recovered files to a different device.",
+            justify="left",
+            wraplength=170,
+            text_color="gray",
+        ).pack(side="bottom", fill="x", padx=16, pady=18)
+
+        self.main_shell = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
+        self.main_shell.grid(row=0, column=1, sticky="nsew")
+        self.main_shell.grid_rowconfigure(1, weight=1)
+        self.main_shell.grid_columnconfigure(0, weight=1)
+
+        self.toolbar = ctk.CTkFrame(self.main_shell, height=58, corner_radius=0)
+        self.toolbar.grid(row=0, column=0, sticky="ew")
+        self.toolbar.grid_propagate(False)
+        self.location_label = ctk.CTkLabel(
+            self.toolbar,
+            text="Home",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            anchor="w",
+        )
+        self.location_label.pack(side="left", padx=(18, 16))
+        ctk.CTkLabel(self.toolbar, text="File types", text_color="gray").pack(
+            side="left", padx=(4, 6)
+        )
         self.category_choice = ctk.CTkOptionMenu(
-            self.home_frame,
+            self.toolbar,
             values=["Everything", "Photos", "Videos", "Documents", "Audio", "Archives"],
+            width=145,
         )
         self.category_choice.set("Everything")
-        self.category_choice.pack(pady=(0, 18))
+        self.category_choice.pack(side="left", padx=(0, 12))
+        self.results_filter = ctk.CTkEntry(
+            self.toolbar,
+            width=330,
+            placeholder_text="Search results by name or path",
+        )
+        self.results_filter.pack(side="right", padx=(8, 18), pady=10)
+        self.results_filter.bind("<KeyRelease>", self.on_results_filter_changed)
 
-        buttons = ctk.CTkFrame(self.home_frame, fg_color="transparent")
-        buttons.pack()
-        ctk.CTkButton(
-            buttons,
-            text="Recover deleted files from a disk image",
-            width=520,
-            height=58,
-            command=self.start_image_recovery,
-        ).grid(row=0, column=0, padx=12, pady=10)
-        ctk.CTkButton(
-            buttons,
-            text="Find existing files on a selected drive or folder",
-            width=520,
-            height=58,
-            command=self.start_existing_folder_scan,
-        ).grid(row=1, column=0, padx=12, pady=10)
-        ctk.CTkButton(
-            buttons,
-            text="Find existing files across all detected drives",
-            width=520,
-            height=58,
-            fg_color="#355b7d",
-            command=self.start_all_drives_scan,
-        ).grid(row=2, column=0, padx=12, pady=10)
+        self.page_container = ctk.CTkFrame(self.main_shell, fg_color="transparent")
+        self.page_container.grid(row=1, column=0, sticky="nsew", padx=20, pady=18)
+        self.page_container.grid_columnconfigure(0, weight=1)
+        self.page_container.grid_rowconfigure(0, weight=1)
+
+        self._build_home_page()
+        self._build_scan_page()
+        self._build_results_page()
+        self.show_page("home")
+
+    def _build_home_page(self) -> None:
+        self.home_frame = ctk.CTkFrame(self.page_container, fg_color="transparent")
         ctk.CTkLabel(
             self.home_frame,
-            text=(
-                "Deleted-file recovery currently accepts disk-image files only; live physical-drive "
-                "recovery is not implemented. Existing-file search only lists files that still exist."
-            ),
-            text_color="#b45309",
-            wraplength=640,
-            justify="center",
-        ).pack(pady=(18, 0))
+            text="What would you like to do?",
+            font=ctk.CTkFont(size=28, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(16, 5))
+        ctk.CTkLabel(
+            self.home_frame,
+            text="Choose the option that matches your situation. You can review and preview results before saving anything.",
+            wraplength=820,
+            justify="left",
+            text_color="gray",
+            anchor="w",
+        ).pack(fill="x", pady=(0, 18))
 
-        self.scan_frame = ctk.CTkFrame(self, fg_color="transparent")
+        task_grid = ctk.CTkFrame(self.home_frame, fg_color="transparent")
+        task_grid.pack(fill="x")
+        task_grid.grid_columnconfigure(0, weight=1, uniform="tasks")
+        task_grid.grid_columnconfigure(1, weight=1, uniform="tasks")
+        self._add_task_card(
+            task_grid,
+            row=0,
+            column=0,
+            title="Recover deleted files",
+            description="Have a disk image of the drive? Scan it for possible deleted-file content.",
+            button_text="Choose disk image",
+            command=self.start_image_recovery,
+        )
+        self._add_task_card(
+            task_grid,
+            row=0,
+            column=1,
+            title="Find files that still exist",
+            description="Search a folder or drive by file type. This does not recover deleted files.",
+            button_text="Choose folder",
+            command=self.start_existing_folder_scan,
+        )
+        self._add_task_card(
+            task_grid,
+            row=1,
+            column=0,
+            title="Search all detected drives",
+            description="Look across local drives for matching files that are still present. This can take a while.",
+            button_text="Search all drives",
+            command=self.start_all_drives_scan,
+            columnspan=2,
+        )
+
+        safety = ctk.CTkFrame(self.home_frame, corner_radius=10)
+        safety.pack(fill="x", pady=(20, 0))
+        ctk.CTkLabel(
+            safety,
+            text="Before recovering",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(12, 3))
+        ctk.CTkLabel(
+            safety,
+            text="Stop using the affected drive if possible. Save recovered candidates to a separate physical device. Carved names and folders cannot be reconstructed.",
+            text_color="gray",
+            wraplength=820,
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(0, 12))
+
+    def _add_task_card(
+        self,
+        parent: ctk.CTkFrame,
+        row: int,
+        column: int,
+        title: str,
+        description: str,
+        button_text: str,
+        command: Callable[[], None],
+        columnspan: int = 1,
+    ) -> None:
+        card = ctk.CTkFrame(parent, corner_radius=10)
+        card.grid(
+            row=row,
+            column=column,
+            columnspan=columnspan,
+            sticky="nsew",
+            padx=6,
+            pady=6,
+        )
+        ctk.CTkLabel(
+            card,
+            text=title,
+            font=ctk.CTkFont(size=17, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(15, 5))
+        ctk.CTkLabel(
+            card,
+            text=description,
+            text_color="gray",
+            wraplength=360,
+            justify="left",
+            anchor="w",
+        ).pack(fill="x", padx=16, pady=(0, 10))
+        ctk.CTkButton(
+            card, text=button_text, command=command, anchor="w"
+        ).pack(fill="x", padx=16, pady=(0, 15))
+
+    def _build_scan_page(self) -> None:
+        self.scan_frame = ctk.CTkFrame(self.page_container, fg_color="transparent")
+        scan_card = ctk.CTkFrame(self.scan_frame, corner_radius=12)
+        scan_card.pack(expand=True, fill="x", padx=50, pady=30)
         self.scan_title = ctk.CTkLabel(
-            self.scan_frame,
+            scan_card,
             text="Scanning...",
             font=ctk.CTkFont(size=24, weight="bold"),
         )
-        self.scan_title.pack(pady=(35, 18))
-        self.progress_bar = ctk.CTkProgressBar(self.scan_frame, width=560)
+        self.scan_title.pack(pady=(38, 18))
+        self.progress_bar = ctk.CTkProgressBar(scan_card, width=560)
         self.progress_bar.set(0)
         self.progress_bar.pack(pady=10)
-        self.status_label = ctk.CTkLabel(self.scan_frame, text="Preparing...")
+        self.status_label = ctk.CTkLabel(scan_card, text="Preparing...")
         self.status_label.pack(pady=7)
-        self.feed_label = ctk.CTkLabel(self.scan_frame, text="", wraplength=560)
+        self.feed_label = ctk.CTkLabel(scan_card, text="", wraplength=650)
         self.feed_label.pack(pady=8)
         self.cancel_btn = ctk.CTkButton(
-            self.scan_frame, text="Stop scan", fg_color="gray", command=self.cancel_scan
+            scan_card, text="Stop scan", fg_color="gray", command=self.cancel_scan
         )
-        self.cancel_btn.pack(pady=18)
+        self.cancel_btn.pack(pady=(14, 30))
 
-        self.results_frame = ctk.CTkFrame(self, fg_color="transparent")
+    def _build_results_page(self) -> None:
+        self.results_frame = ctk.CTkFrame(self.page_container, fg_color="transparent")
+        self.results_frame.grid_columnconfigure(0, weight=1)
+        self.results_frame.grid_rowconfigure(2, weight=1)
         self.results_title = ctk.CTkLabel(
             self.results_frame,
-            text="Recovery Results",
+            text="Results",
             font=ctk.CTkFont(size=24, weight="bold"),
+            anchor="w",
         )
-        self.results_title.pack(pady=(18, 8))
+        self.results_title.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         self.results_summary = ctk.CTkLabel(
-            self.results_frame, text="", wraplength=660, justify="left"
+            self.results_frame, text="", wraplength=820, justify="left", anchor="w"
         )
-        self.results_summary.pack(pady=(0, 7))
-        self.results_filter = ctk.CTkEntry(
-            self.results_frame,
-            width=660,
-            placeholder_text="Filter results by file name or path",
-        )
-        self.results_filter.pack(pady=(0, 7))
-        self.results_filter.bind("<KeyRelease>", self.on_results_filter_changed)
-        self.results_list = ctk.CTkScrollableFrame(self.results_frame, width=660, height=340)
-        self.results_list.pack(pady=(0, 7))
-        self.results_pagination = ctk.CTkFrame(self.results_frame, fg_color="transparent")
-        self.results_pagination.pack(pady=(0, 4))
+        self.results_summary.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+
+        workspace = ctk.CTkFrame(self.results_frame, fg_color="transparent")
+        workspace.grid(row=2, column=0, sticky="nsew")
+        workspace.grid_columnconfigure(0, weight=3)
+        workspace.grid_columnconfigure(1, weight=1, minsize=250)
+        workspace.grid_rowconfigure(0, weight=1)
+
+        list_panel = ctk.CTkFrame(workspace, corner_radius=9)
+        list_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        list_panel.grid_columnconfigure(0, weight=1)
+        list_panel.grid_rowconfigure(1, weight=1)
+
+        self.columns_header = ctk.CTkFrame(list_panel, fg_color="transparent")
+        self.columns_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 2))
+        self.columns_header.grid_columnconfigure(2, weight=3)
+        self.columns_header.grid_columnconfigure(4, weight=2)
+        for column, title in ((0, "Type"), (2, "Name"), (3, "Size"), (4, "Location")):
+            ctk.CTkLabel(
+                self.columns_header, text=title, text_color="gray", anchor="w"
+            ).grid(row=0, column=column, sticky="ew", padx=5, pady=4)
+
+        self.results_list = ctk.CTkScrollableFrame(list_panel, fg_color="transparent")
+        self.results_list.grid(row=1, column=0, sticky="nsew", padx=6, pady=4)
+        self.results_list.grid_columnconfigure(0, weight=1)
+
+        self.results_pagination = ctk.CTkFrame(list_panel, fg_color="transparent")
+        self.results_pagination.grid(row=2, column=0, sticky="ew", pady=(0, 5))
         self.previous_page_btn = ctk.CTkButton(
             self.results_pagination, text="Previous", width=100, command=self.previous_page
         )
@@ -175,44 +348,146 @@ class OpenRescueApp(ctk.CTk):
             self.results_pagination, text="Next", width=100, command=self.next_page
         )
         self.next_page_btn.grid(row=0, column=2, padx=8)
-        self.selection_controls = ctk.CTkFrame(self.results_frame, fg_color="transparent")
+
+        self.selection_controls = ctk.CTkFrame(list_panel, fg_color="transparent")
         self.select_filtered_btn = ctk.CTkButton(
             self.selection_controls,
             text="Select all filtered",
             width=150,
             command=lambda: self.set_filtered_selection(True),
         )
-        self.select_filtered_btn.grid(row=0, column=0, padx=5)
+        self.select_filtered_btn.grid(row=0, column=0, padx=4)
         self.clear_filtered_btn = ctk.CTkButton(
             self.selection_controls,
-            text="Clear filtered selection",
-            width=180,
+            text="Clear selection",
+            width=130,
             command=lambda: self.set_filtered_selection(False),
         )
-        self.clear_filtered_btn.grid(row=0, column=1, padx=5)
+        self.clear_filtered_btn.grid(row=0, column=1, padx=4)
         self.recover_selected_btn = ctk.CTkButton(
             self.selection_controls,
             text="Recover selected",
             width=150,
             command=self.recover_selected,
         )
-        self.recover_selected_btn.grid(row=0, column=2, padx=5)
-        self.selection_status = ctk.CTkLabel(self.results_frame, text="")
-        self.selection_status.pack(pady=(0, 2))
-        self.recovery_notice = ctk.CTkLabel(
-            self.results_frame,
-            text="Candidates are unverified. Review names, sizes, and confidence before saving.",
+        self.recover_selected_btn.grid(row=0, column=2, padx=4)
+        self.selection_controls.grid(row=3, column=0, sticky="ew", pady=(0, 2))
+        self.selection_status = ctk.CTkLabel(list_panel, text="", anchor="w")
+        self.selection_status.grid(row=4, column=0, sticky="ew", padx=12, pady=(0, 6))
+
+        self.detail_panel = ctk.CTkFrame(workspace, corner_radius=9)
+        self.detail_panel.grid(row=0, column=1, sticky="nsew")
+        ctk.CTkLabel(
+            self.detail_panel,
+            text="Details",
+            font=ctk.CTkFont(size=17, weight="bold"),
+            anchor="w",
+        ).pack(fill="x", padx=14, pady=(14, 10))
+        self.detail_name_label = ctk.CTkLabel(
+            self.detail_panel,
+            text="Select a result",
+            font=ctk.CTkFont(size=15, weight="bold"),
+            wraplength=230,
+            justify="left",
+            anchor="w",
+        )
+        self.detail_name_label.pack(fill="x", padx=14, pady=(0, 5))
+        self.detail_kind_label = ctk.CTkLabel(
+            self.detail_panel, text="", text_color="gray", anchor="w"
+        )
+        self.detail_kind_label.pack(fill="x", padx=14, pady=(0, 8))
+        self.detail_info = ctk.CTkTextbox(self.detail_panel, height=210, wrap="word")
+        self.detail_info.pack(fill="x", padx=10, pady=4)
+        self.detail_info.configure(state="disabled")
+        self.detail_notice = ctk.CTkLabel(
+            self.detail_panel,
+            text="",
+            wraplength=230,
+            justify="left",
             text_color="#b45309",
-            wraplength=660,
+            anchor="w",
         )
-        self.recovery_notice.pack(pady=(0, 2))
+        self.detail_notice.pack(fill="x", padx=14, pady=(8, 4))
+        self.preview_selected_btn = ctk.CTkButton(
+            self.detail_panel,
+            text="Preview",
+            command=self.preview_focused_result,
+            state="disabled",
+        )
+        self.preview_selected_btn.pack(fill="x", padx=14, pady=(8, 4))
+        self.recovery_notice = ctk.CTkLabel(
+            self.detail_panel,
+            text="Candidates are unverified. Review before recovering.",
+            text_color="#b45309",
+            wraplength=230,
+            justify="left",
+        )
+        self.recovery_notice.pack(fill="x", padx=14, pady=(4, 8))
         self.back_home_btn = ctk.CTkButton(
-            self.results_frame,
-            text="Back to Home",
-            width=220,
+            self.detail_panel,
+            text="Home",
             command=self.go_home,
+            fg_color="transparent",
+            border_width=1,
         )
-        self.back_home_btn.pack(pady=(4, 8))
+        self.back_home_btn.pack(fill="x", padx=14, pady=(4, 14))
+
+    def show_page(self, page: str) -> None:
+        pages = {
+            "home": self.home_frame,
+            "scan": self.scan_frame,
+            "results": self.results_frame,
+        }
+        frame = pages.get(page)
+        if frame is None:
+            raise ValueError(f"Unknown page: {page}")
+        for page_frame in pages.values():
+            page_frame.grid_forget()
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.current_page = page
+        location = {
+            "home": "Home",
+            "scan": "Home  >  Scanning",
+            "results": (
+                "Home  >  Recovery results"
+                if self.scan_mode == "recovery"
+                else "Home  >  Existing files"
+            ),
+        }[page]
+        self.location_label.configure(text=location)
+        self.results_filter.configure(
+            state=(
+                "normal"
+                if page == "results"
+                and not self.result_store_error
+                and not self.saving
+                else "disabled"
+            )
+        )
+        self.category_choice.configure(
+            state="normal" if page == "home" and not self.scanning and not self.saving else "disabled"
+        )
+        for key, button in self.nav_buttons.items():
+            if key == "results" and self.scan_mode is None:
+                button.configure(state="disabled", fg_color="transparent")
+            elif self.scanning or self.saving:
+                button.configure(state="disabled", fg_color="transparent")
+            else:
+                button.configure(
+                    state="normal",
+                    fg_color=("gray82", "gray28") if key == page else "transparent",
+                )
+        if self.scan_mode is not None and not self.scanning and not self.saving:
+            self.nav_buttons["results"].configure(state="normal")
+
+    def show_results(self) -> None:
+        if self.scan_mode is None or self.scanning or self.saving:
+            return
+        self.show_page("results")
+
+    def preview_focused_result(self) -> None:
+        if self.focused_result is not None:
+            PreviewDialog(self, self.focused_result)
 
     def selected_category(self) -> str:
         return self.category_choice.get()
@@ -275,12 +550,17 @@ class OpenRescueApp(ctk.CTk):
         self.directories_skipped = 0
         self.scan_error = None
         self.result_store_error = None
-        self.home_frame.pack_forget()
-        self.results_frame.pack_forget()
-        self.scan_frame.pack(expand=True, fill="both", padx=40, pady=40)
+        self.scanning = True
+        self.focused_result = None
+        self.focused_result_id = None
+        self.results_filter.configure(state="normal")
+        self.results_filter.delete(0, "end")
+        self.result_page = 0
+        self.show_page("scan")
         self.progress_bar.set(0)
         for child in self.results_list.winfo_children():
             child.destroy()
+        self.result_row_frames.clear()
         if self.scan_mode == "recovery":
             self.scan_title.configure(text="Recovering candidates from disk image")
             self.progress_bar.pack(pady=10)
@@ -296,9 +576,6 @@ class OpenRescueApp(ctk.CTk):
             self.engine = None
             self.existing_scanner = ExistingFileScanner()
         self.feed_label.configure(text="")
-        self.results_filter.delete(0, "end")
-        self.result_page = 0
-        self.scanning = True
         self.scan_thread = threading.Thread(target=self.run_scan, daemon=True)
         self.scan_thread.start()
 
@@ -373,8 +650,6 @@ class OpenRescueApp(ctk.CTk):
 
     def scan_complete(self, cancelled: bool) -> None:
         self.scanning = False
-        self.scan_frame.pack_forget()
-        self.results_frame.pack(expand=True, fill="both", padx=40, pady=40)
         is_recovery = self.scan_mode == "recovery"
         heading = "Recovery candidates" if is_recovery else "Existing files found"
         self.results_title.configure(text=heading)
@@ -400,20 +675,30 @@ class OpenRescueApp(ctk.CTk):
             lines.append(
                 "These files currently exist. This search did not recover deleted files or read file contents."
             )
-        lines.append("Use the filter and page controls to browse every matching result.")
+        lines.append("Choose a row to see its details. Use the search box to narrow the list.")
         self.results_summary.configure(text="\n".join(lines))
-        self.selection_controls.pack_forget()
+        self.selection_controls.grid_remove()
         self.selection_status.configure(text="")
-        self.recovery_notice.pack_forget()
         if is_recovery:
-            self.selection_controls.pack(pady=(0, 2))
-            self.recovery_notice.pack(pady=(0, 2))
+            self.selection_controls.grid()
+            self.recovery_notice.pack(
+                fill="x", padx=14, pady=(4, 8), before=self.back_home_btn
+            )
+        else:
+            self.recovery_notice.pack_forget()
         if self.result_store_error:
-            self.selection_controls.pack_forget()
+            self.selection_controls.grid_remove()
             self.results_filter.configure(state="disabled")
+            self.previous_page_btn.configure(state="disabled")
+            self.next_page_btn.configure(state="disabled")
+            self.select_filtered_btn.configure(state="disabled")
+            self.clear_filtered_btn.configure(state="disabled")
+            self.recover_selected_btn.configure(state="disabled")
             self.page_label.configure(text="Results unavailable")
         else:
             self.results_filter.configure(state="normal")
+        self.show_page("results")
+        if not self.result_store_error:
             self.refresh_results()
 
     def on_results_filter_changed(self, _event: tk.Event) -> None:
@@ -425,51 +710,70 @@ class OpenRescueApp(ctk.CTk):
             return
         mode = "recovered" if self.scan_mode == "recovery" else "existing"
         query = self.results_filter.get()
+        retained_id = self.focused_result_id
         total = self.result_store.count(mode, query)
         page_count = (total + self.page_size - 1) // self.page_size
         if page_count and self.result_page >= page_count:
             self.result_page = page_count - 1
         for child in self.results_list.winfo_children():
             child.destroy()
+        self.result_row_frames.clear()
 
         results = self.result_store.page(
             mode, query, self.page_size, self.result_page * self.page_size
         )
-        for item in results:
-            row = ctk.CTkFrame(self.results_list, fg_color="transparent")
-            row.pack(fill="x", padx=4, pady=2)
+        for row_index, item in enumerate(results):
+            row = ctk.CTkFrame(self.results_list, corner_radius=6)
+            row.grid(row=row_index, column=0, sticky="ew", padx=2, pady=2)
+            row.grid_columnconfigure(2, weight=3)
+            row.grid_columnconfigure(4, weight=2)
+            self.result_row_frames[self._result_key(item)] = row
+
+            ctk.CTkLabel(
+                row,
+                text=(item.extension.upper()[:4] or "FILE"),
+                width=40,
+                height=28,
+                corner_radius=5,
+                fg_color=("gray85", "gray25"),
+                font=ctk.CTkFont(size=10, weight="bold"),
+            ).grid(row=0, column=0, padx=(8, 2), pady=8)
             if mode == "recovered":
-                confidence = item.confidence or "unverified"
-                label = f"{item.name} | {item.size:,} bytes | {confidence}"
                 variable = tk.BooleanVar(value=item.selected)
                 checkbox = ctk.CTkCheckBox(
                     row,
-                    text=label,
+                    text="",
+                    width=20,
                     variable=variable,
-                    command=lambda item_id=item.result_id, selected=variable: self.set_candidate_selected(
-                        item_id, selected.get()
+                    command=lambda result=item, selected=variable: self.toggle_candidate_selection(
+                        result, selected.get()
                     ),
                 )
-                checkbox.pack(anchor="w", padx=5, pady=(4, 0))
+                checkbox.grid(row=0, column=1, padx=4, pady=8)
                 if item.path is not None:
                     checkbox.configure(state="disabled")
-                    detail = f"Saved to: {item.path}"
-                else:
-                    offset = f"{item.offset:,}" if item.offset is not None else "unknown"
-                    detail = (
-                        f"Image offset: {offset} | "
-                        f"SHA-256: {(item.sha256 or '')[:16]}"
-                    )
-                ctk.CTkLabel(
-                    row, text=detail, wraplength=620, justify="left", anchor="w"
-                ).pack(fill="x", padx=32, pady=(0, 4))
             else:
-                ctk.CTkLabel(
-                    row, text=item.path or item.name, wraplength=620, justify="left", anchor="w"
-                ).pack(fill="x", padx=5, pady=(4, 0))
-                ctk.CTkLabel(
-                    row, text=f"{item.size:,} bytes", anchor="w"
-                ).pack(fill="x", padx=5, pady=(0, 4))
+                ctk.CTkLabel(row, text="", width=20).grid(row=0, column=1, padx=4)
+
+            ctk.CTkButton(
+                row,
+                text=item.name,
+                anchor="w",
+                fg_color="transparent",
+                text_color=("gray10", "gray90"),
+                hover_color=("gray85", "gray25"),
+                command=lambda result=item: self.select_result(result),
+            ).grid(row=0, column=2, sticky="ew", padx=4, pady=4)
+            ctk.CTkLabel(
+                row, text=self._format_file_size(item.size), anchor="w"
+            ).grid(row=0, column=3, sticky="w", padx=8)
+            ctk.CTkLabel(
+                row,
+                text=self._result_location_summary(item, mode),
+                anchor="w",
+                text_color="gray",
+                wraplength=260,
+            ).grid(row=0, column=4, sticky="ew", padx=(4, 10))
 
         current_page = self.result_page + 1 if page_count else 0
         self.page_label.configure(
@@ -485,6 +789,96 @@ class OpenRescueApp(ctk.CTk):
             self.recover_selected_btn.configure(
                 state="normal" if selected_count and not self.saving else "disabled"
             )
+        if not results:
+            ctk.CTkLabel(
+                self.results_list,
+                text=(
+                    "No matching files. Try another file type or clear the search."
+                    if query
+                    else "No files were found in this scan."
+                ),
+                text_color="gray",
+            ).grid(row=0, column=0, sticky="ew", padx=20, pady=30)
+            self.select_result(None)
+            return
+        focused = next(
+            (item for item in results if self._result_key(item) == retained_id),
+            results[0],
+        )
+        self.select_result(focused)
+
+    @staticmethod
+    def _result_key(item: ScanResult) -> int:
+        return item.result_id if item.result_id is not None else id(item)
+
+    @staticmethod
+    def _format_file_size(size: int) -> str:
+        value = float(size)
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if value < 1024 or unit == "TB":
+                return f"{value:,.0f} {unit}" if unit == "B" else f"{value:,.1f} {unit}"
+            value /= 1024
+        return f"{size:,} B"
+
+    @staticmethod
+    def _result_location_summary(item: ScanResult, mode: str) -> str:
+        if mode == "recovered":
+            source_name = Path(item.source_path).name if item.source_path else "Disk image"
+            offset = f"0x{item.offset:X}" if item.offset is not None else "unknown offset"
+            return f"{source_name} at {offset}"
+        return str(Path(item.path).parent) if item.path else "Location unavailable"
+
+    def select_result(self, item: ScanResult | None) -> None:
+        for row in self.result_row_frames.values():
+            row.configure(fg_color=("gray96", "gray17"))
+        self.focused_result = item
+        self.focused_result_id = self._result_key(item) if item is not None else None
+        if item is None:
+            self.detail_name_label.configure(text="No result selected")
+            self.detail_kind_label.configure(text="")
+            self.detail_info.configure(state="normal")
+            self.detail_info.delete("1.0", "end")
+            self.detail_info.configure(state="disabled")
+            self.detail_notice.configure(text="")
+            self.preview_selected_btn.configure(state="disabled")
+            return
+
+        row = self.result_row_frames.get(self._result_key(item))
+        if row is not None:
+            row.configure(fg_color=("gray86", "gray27"))
+        is_recovery = item.mode == "recovered"
+        self.detail_name_label.configure(text=item.name)
+        self.detail_kind_label.configure(
+            text="Recovery candidate" if is_recovery else "Existing file"
+        )
+        details = [f"Type: .{item.extension}", f"Size: {item.size:,} bytes"]
+        if is_recovery:
+            details.extend(
+                [
+                    f"Disk image: {item.source_path or 'Unavailable'}",
+                    f"Byte offset: {item.offset if item.offset is not None else 'Unavailable'}",
+                    f"Boundary confidence: {item.confidence or 'unverified'}",
+                ]
+            )
+            if item.path is not None:
+                details.insert(0, f"Saved to: {item.path}")
+            self.detail_notice.configure(
+                text="The original deleted name and folder cannot be recovered by signature carving."
+            )
+        else:
+            details.append(f"Current path: {item.path or 'Unavailable'}")
+            self.detail_notice.configure(
+                text="This file currently exists. Preview is read-only."
+            )
+        self.detail_info.configure(state="normal")
+        self.detail_info.delete("1.0", "end")
+        self.detail_info.insert("1.0", "\n".join(details))
+        self.detail_info.configure(state="disabled")
+        self.preview_selected_btn.configure(state="normal")
+
+    def toggle_candidate_selection(self, item: ScanResult, selected: bool) -> None:
+        self.select_result(item)
+        self.set_candidate_selected(item.result_id, selected)
 
     def set_candidate_selected(self, result_id: int | None, selected: bool) -> None:
         if result_id is not None:
@@ -573,7 +967,7 @@ class OpenRescueApp(ctk.CTk):
             self.results_summary.configure(
                 text=f"{self.results_summary.cget('text')}\nResults database issue: {self.result_store_error}"
             )
-            self.selection_controls.pack_forget()
+            self.selection_controls.grid_remove()
             self.results_filter.configure(state="disabled")
             self.previous_page_btn.configure(state="disabled")
             self.next_page_btn.configure(state="disabled")
@@ -582,6 +976,7 @@ class OpenRescueApp(ctk.CTk):
             self.recover_selected_btn.configure(state="disabled")
             self.back_home_btn.configure(state="normal")
             self.page_label.configure(text="Results unavailable")
+            self.show_page("results")
         else:
             self.set_result_controls_enabled(True)
             self.refresh_results()
@@ -606,12 +1001,18 @@ class OpenRescueApp(ctk.CTk):
             self.clear_filtered_btn,
             self.recover_selected_btn,
             self.back_home_btn,
+            self.preview_selected_btn,
         ):
             widget.configure(state=state)
         for row in self.results_list.winfo_children():
             for widget in row.winfo_children():
-                if isinstance(widget, ctk.CTkCheckBox):
+                if isinstance(widget, (ctk.CTkCheckBox, ctk.CTkButton)):
                     widget.configure(state=state)
+        if enabled:
+            self.show_page("results")
+        else:
+            for button in self.nav_buttons.values():
+                button.configure(state="disabled")
 
     def close_app(self) -> None:
         if self.closing_requested:
@@ -642,12 +1043,12 @@ class OpenRescueApp(ctk.CTk):
         self.status_label.configure(text="Stopping scan safely...")
 
     def go_home(self) -> None:
-        if self.scanning or self.saving:
+        if self.scanning:
             self.cancel_scan()
             return
-        self.scan_frame.pack_forget()
-        self.results_frame.pack_forget()
-        self.home_frame.pack(expand=True, fill="both", padx=40, pady=35)
+        if self.saving:
+            return
+        self.show_page("home")
 
 
 def main() -> None:
