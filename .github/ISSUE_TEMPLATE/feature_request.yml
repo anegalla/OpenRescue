@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest a user-focused improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What user problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Data-safety considerations
+      description: Explain how this feature avoids modifying source media or exposing private data.
+    validations:
+      required: true

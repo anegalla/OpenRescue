@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem without sharing private recovered data.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Never attach disk images, recovered files, credentials, or personal data."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Include the exact error text, with personal paths redacted.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Use a synthetic file or disposable disk image only.
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and Python version
+      placeholder: "Windows 11, Python 3.12"
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Safety confirmation
+      options:
+        - label: I did not use an irreplaceable drive or include private recovered data.
+          required: true

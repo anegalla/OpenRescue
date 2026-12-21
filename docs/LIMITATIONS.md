@@ -1,0 +1,26 @@
+# Recovery limitations
+
+OpenRescue is an experimental signature-carving application, not a universal undelete tool.
+
+## What signature carving can do
+
+Carving scans bytes for known patterns and writes candidate ranges. It may help locate unfragmented content in a raw image when the relevant start/end markers remain intact. Even then, markers can occur in unrelated data and a candidate may be corrupt.
+
+## What it cannot currently do
+
+- Discover, identify, or safely open physical devices.
+- Read deleted-file records or recover original names, paths, timestamps, or permissions.
+- Reconstruct fragmented files.
+- Guarantee complete boundaries for formats without reliable end markers.
+- Reliably tell apart formats that share a container signature.
+- Validate all internal checksums, tables, codecs, or document structures.
+- Provide tested filesystem-aware recovery for NTFS, FAT32, exFAT, APFS, HFS+, or ext4.
+- Guarantee source and destination are separate physical disks; it compares volumes only.
+
+## Why file extensions are not a support guarantee
+
+The signature table contains broad patterns. Some file types have weak or shared markers; container formats can require parsing beyond the initial signature. A matching marker is not a file-integrity check. The app's “signature-bounded” label means only that a simple boundary marker was found.
+
+## Safer recovery practice
+
+Stop writing to the affected device. If possible, create a read-only image using trusted tools and work on a copy. Save candidates to a separate physical device. If the data is valuable or the device is failing, stop and consult a professional; repeated scans can stress failing hardware.

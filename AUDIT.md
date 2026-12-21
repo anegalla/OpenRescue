@@ -11,7 +11,7 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 - It used Tkinter widgets from a background thread.
 - It did not support cancellation safely or report interrupted operations.
 - The attached `real drrive demo.py` was only a read/snippet example and was not integrated.
-- The project had no tests or dependency manifest.
+- The project initially had no tests or dependency manifest.
 
 ## Corrected in this pass
 
@@ -25,10 +25,13 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 | Thread-safe UI updates | Implemented |
 | Cancellation | Implemented |
 | Unit tests for signatures and output safety | Implemented |
+| Desktop icon and documented developer workflows | Implemented |
+| Cross-platform core test automation | Added; GitHub Actions results are pending |
+| Installer and signed distribution | Not implemented |
 
 ## Remaining limitations
 
-- Raw physical devices require separate platform adapters and operating-system permission flows.
+- Raw physical devices are not supported; separate platform adapters and permission flows are required.
 - Signature carving is not filesystem-aware.
 - File timestamps and original names cannot be recovered from carved data alone.
 - ZIP-based Office formats are not distinguished by signature alone.
@@ -38,14 +41,16 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 ## Verification run
 
 - `python -m compileall -q .`: passed.
-- `python -m pytest -q`: 4 tests passed.
-- Synthetic tests cover signature category filtering, cross-chunk JPG footer detection, same-volume rejection and same-directory rejection.
+- `python -m pytest -q`: 5 tests passed on the current Windows development environment.
+- Editable package install from `pyproject.toml`: passed on Windows; entry point and icon resource were found.
+- Synthetic tests cover signature category filtering, cross-chunk JPG footer detection, source immutability, non-overwrite behavior, and destination checks.
 
 ## Feature status
 
 - Real streaming carving: **IMPLEMENTED AND VERIFIED** for synthetic file fixtures.
 - Data-safety destination checks: **IMPLEMENTED AND VERIFIED** for same-volume fixture paths.
 - GUI workflow: **IMPLEMENTED BUT NOT FULLY VERIFIED** on cross-platform desktops.
-- Physical disk discovery: **PARTIALLY IMPLEMENTED**; a readable source file or drive image can be selected.
+- Physical disk discovery: **NOT IMPLEMENTED**; a file or image can be selected.
 - NTFS/FAT32/exFAT/APFS/HFS+/ext4 metadata recovery: **NOT IMPLEMENTED**.
 - macOS/Linux/Windows hardware scan verification: **BLOCKED BY PLATFORM OR HARDWARE LIMITATIONS**.
+- CI checks on Windows/macOS/Linux: **IMPLEMENTED BUT NOT FULLY VERIFIED** until GitHub Actions completes.

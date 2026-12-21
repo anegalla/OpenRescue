@@ -15,15 +15,20 @@ class ScanCancelled(Exception):
 
 def validate_candidate(signature: Signature, data: bytes) -> tuple[str, bool]:
     if signature.extension == "jpg":
-        return ("verified" if data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9") else "partial", data.endswith(b"\xff\xd9"))
+        complete = data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")
+        return ("signature-bounded" if complete else "partial", complete)
     if signature.extension == "png":
-        return ("verified" if b"IEND\xaeB`\x82" in data[-64:] else "partial", b"IEND\xaeB`\x82" in data[-64:])
+        complete = b"IEND\xaeB`\x82" in data[-64:]
+        return ("signature-bounded" if complete else "partial", complete)
     if signature.extension == "pdf":
-        return ("verified" if data.startswith(b"%PDF-") and b"%%EOF" in data[-1024:] else "partial", b"%%EOF" in data[-1024:])
+        complete = data.startswith(b"%PDF-") and b"%%EOF" in data[-1024:]
+        return ("signature-bounded" if complete else "partial", complete)
     if signature.extension in {"zip", "docx", "xlsx", "pptx"}:
-        return ("verified" if data.startswith(b"PK\x03\x04") and data.endswith(b"PK\x05\x06") else "partial", data.endswith(b"PK\x05\x06"))
+        complete = data.startswith(b"PK\x03\x04") and data.endswith(b"PK\x05\x06")
+        return ("signature-bounded" if complete else "partial", complete)
     if signature.extension == "sqlite":
-        return ("verified" if len(data) >= 100 and data.startswith(b"SQLite format 3\x00") else "partial", len(data) >= 100)
+        complete = len(data) >= 100 and data.startswith(b"SQLite format 3\x00")
+        return ("signature-bounded" if complete else "partial", complete)
     if signature.extension in {"mkv", "mp4", "mov", "m4v", "m4a", "flac", "7z", "gz", "tar", "exe", "rar", "bmp", "tiff", "heic", "mp3", "aac", "ogg", "txt", "webp", "wav", "avi", "gif", "rtf"}:
         return ("unverified", False)
     return ("unverified", False)
@@ -136,6 +141,9 @@ class RecoveryEngine:
                 bytes_read += len(chunk)
                 buffer = buffer[-retained_bytes:]
                 buffer_offset = absolute_offset - len(buffer)
+                seen_offsets = {
+                    offset for offset in seen_offsets if offset >= buffer_offset
+                }
                 if progress:
                     progress(min(bytes_read / size, 1.0), "Scanning source...", found)
 

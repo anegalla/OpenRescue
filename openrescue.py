@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox
@@ -136,7 +135,9 @@ class OpenRescueApp(ctk.CTk):
         if not source:
             return
 
-        destination = filedialog.askdirectory(title="Select a destination on another drive")
+        destination = filedialog.askdirectory(
+            title="Select a destination on a separate physical device"
+        )
         if not destination:
             return
 
@@ -202,7 +203,7 @@ class OpenRescueApp(ctk.CTk):
         except Exception as error:
             self.after(
                 0,
-                lambda: messagebox.showerror(
+                lambda error=error: messagebox.showerror(
                     "Scan could not start",
                     f"The source could not be read. {error}",
                 ),
@@ -240,7 +241,8 @@ class OpenRescueApp(ctk.CTk):
         lines.extend(
             [
                 "",
-                "Note: A candidate is not guaranteed to be a complete or valid file.",
+                "Note: 'Signature-bounded' means only that expected marker bytes were found. "
+                "It does not prove that the file is valid or opens correctly.",
                 "Signature carving may miss fragmented files and filesystem metadata.",
             ]
         )
@@ -263,6 +265,10 @@ class OpenRescueApp(ctk.CTk):
         self.home_frame.pack(expand=True, fill="both", padx=40, pady=35)
 
 
-if __name__ == "__main__":
+def main() -> None:
     app = OpenRescueApp()
     app.mainloop()
+
+
+if __name__ == "__main__":
+    main()

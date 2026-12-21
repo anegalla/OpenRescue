@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openrescue"
+version = "0.1.0"
+description = "An offline-first data recovery experiment"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = [
+    "customtkinter>=5.2,<6",
+    "Pillow>=11,<12",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<9"]
+
+[project.scripts]
+openrescue = "openrescue:main"
+
+[tool.setuptools]
+py-modules = ["openrescue"]
+
+[tool.setuptools.packages.find]
+include = ["recovery*", "security*", "resources*"]
+
+[tool.setuptools.package-data]
+resources = ["*.ico", "*.jpg"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

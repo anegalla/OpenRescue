@@ -1,48 +1,123 @@
 # OpenRescue
 
-OpenRescue is an open-source, offline data recovery application built with Python and CustomTkinter.
+[![Tests](https://github.com/anegalla/OpenRescue/actions/workflows/tests.yml/badge.svg)](https://github.com/anegalla/OpenRescue/actions/workflows/tests.yml)
 
-## Current status
+OpenRescue is a free, offline-first data recovery experiment built with Python and CustomTkinter. Its goal is to make recovery approachable without ads, subscriptions, accounts, or cloud uploads.
 
-OpenRescue currently supports read-only signature carving of a selected image or readable source file. It does not create fake recoveries and does not write to the source volume.
+> **Early alpha — not production recovery software.** Current recovery is heuristic signature carving over a selected file or disk-image file. It has not been validated against real-world deleted data or physical drives. Do not rely on it as the only copy of a recovery attempt. When data is valuable, stop using the affected device and consult a qualified recovery professional.
 
-Supported in the implemented engine:
+## What currently works
 
-- JPG, PNG, GIF, BMP, TIFF, WebP, HEIC signatures
-- MP4, MOV, AVI, MKV, 3GP, M4V signatures
-- PDF, DOCX/XLSX/PPTX/ZIP signatures
-- RAR, 7Z, GZIP, TAR signatures
-- MP3, WAV, FLAC, AAC, OGG, M4A signatures
-- SQLite, EXE and text signatures
-- Streaming reads, cancellation, overlap across chunk boundaries and SHA-256 candidate hashes
+- Opens a user-selected file or disk-image file read-only.
+- Scans in buffered chunks instead of reading the complete source into memory.
+- Writes discovered candidate byte ranges to a user-selected destination.
+- Lets the user cancel a scan.
+- Avoids overwriting existing result filenames.
+- Checks that source and destination are not on the same detected volume.
+- Runs synthetic core tests on Windows, macOS, and Linux in GitHub Actions.
 
-## Important limitations
+The scanner recognizes a collection of header/marker patterns for image, video, document, archive, audio, database, and executable formats. A recognized pattern is only a **candidate**: the output may be incomplete, mislabeled, corrupted, or unopenable. Some formats share signatures and cannot be distinguished without parsing their complete container structures.
 
-Signature carving cannot guarantee recovery. It does not restore fragmented files or original filenames and timestamps. The filesystem-aware recovery claims for NTFS, FAT32, exFAT, APFS, HFS+ and ext4 are not implemented or verified.
+## Safety first
 
-Stop using the affected drive before attempting recovery. Never save recovered files to the affected physical source.
+1. Stop using the affected device immediately. New writes can overwrite deleted data.
+2. Do not install OpenRescue or save results onto the affected device.
+3. Use a disk image where possible. Physical-device discovery and safe raw-device access are not implemented yet.
+4. Choose a destination on a separate physical device. The current safety check compares volumes, not the underlying physical hardware; separate partitions on one physical disk may still be unsafe.
+5. Never execute recovered files. Treat all recovered data as untrusted.
 
-## Run
+OpenRescue does not format, repair, initialize, or intentionally write to the source. It does not send scan data to a server. This is not a guarantee of successful recovery or protection against hardware failure.
+
+## Platform and filesystem status
+
+| Area | Status |
+|---|---|
+| Windows 10/11 | Source code and core tests run in CI; full GUI and physical-drive behavior are not verified |
+| macOS | Core tests run in CI; GUI and physical-drive behavior are not verified |
+| Linux | Core tests run in CI; GUI and physical-drive behavior are not verified |
+| NTFS, FAT32, exFAT, APFS, HFS+, ext4 | No filesystem metadata recovery implemented |
+| Physical disks | Not discovered or opened by the application |
+
+## File formats
+
+The signature table includes patterns for JPEG, PNG, GIF, BMP, TIFF, WebP, HEIC, MP4, MOV, AVI, MKV, M4V, PDF, ZIP-based Office containers, RAR, 7z, GZIP, TAR, MP3, WAV, FLAC, AAC, OGG, M4A, SQLite, EXE, and a few text forms.
+
+This list means only that the engine contains a pattern for that family. It is **not** a promise of complete, valid, or filesystem-aware recovery. Formats with weak, ambiguous, container-specific, or missing end markers are especially likely to be partial. For example, DOCX/XLSX/PPTX are ZIP containers and are not reliably distinguishable by their leading bytes alone. See [the limitations guide](docs/LIMITATIONS.md).
+
+## Install and run
+
+Python 3.10 or newer is recommended. A working Tk installation is also required by the desktop UI.
+
+### Windows
 
 ```powershell
-cd C:\Users\lenovo\OneDrive\Desktop\OpenRescue
-& .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-& .\.venv\Scripts\python.exe openrescue.py
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe openrescue.py
 ```
 
-## Test
+The editable install also adds an `openrescue` launcher to the virtual environment's `Scripts` directory.
 
-```powershell
-& .\.venv\Scripts\python.exe -m pip install pytest
-& .\.venv\Scripts\python.exe -m pytest -q
+### macOS
+
+Install Python 3 and ensure its distribution includes Tk, then:
+
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -e .
+./.venv/bin/python openrescue.py
 ```
 
-## Recovery workflow
+### Debian/Ubuntu
 
-1. Choose a file category.
-2. Confirm the data-safety warning.
-3. Select a disk image or readable source file.
-4. Select a destination on a different drive.
-5. Review candidate results and integrity information.
+Install Tk support for the system Python if needed (`sudo apt install python3-tk python3-venv`), then:
 
-Physical raw-disk support depends on operating-system access and elevated permissions. This pass intentionally does not implement unrestricted or simulated device access.
+```bash
+python3 -m venv .venv
+./.venv/bin/python -m pip install -e .
+./.venv/bin/python openrescue.py
+```
+
+Dependency installation needs internet access. Once installed, the app itself has no network feature or account requirement.
+
+## Run tests
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+python -m compileall -q .
+```
+
+Tests use temporary synthetic files only; they do not scan physical disks. Passing tests do not establish recovery accuracy.
+
+## Build a Python wheel
+
+```bash
+python -m pip wheel . --no-deps --wheel-dir dist
+```
+
+This builds a Python package, not a standalone installer. The wheel still requires a compatible Python installation and a working Tk environment.
+
+## Repository map
+
+```text
+openrescue.py          CustomTkinter application
+recovery/              Signature definitions and streaming candidate scanner
+security/              Source/destination volume guard
+resources/             Application icon assets
+tests/                 Synthetic unit tests
+docs/                  User, developer, and limitation guides
+AUDIT.md               Current audit and known gaps
+```
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and the [developer guide](docs/DEVELOPMENT.md) before opening a change. Never test against real user drives. Use disposable synthetic fixtures or a disposable disk image.
+
+## License and privacy
+
+OpenRescue is distributed under the GNU General Public License, version 3. See [LICENSE](LICENSE). The app has no analytics, telemetry, account system, or cloud upload feature. It reads the selected source and writes candidate files to the destination the user chooses.
+
+## Current release state
+
+There are no signed installers or platform packages yet. The GitHub Actions workflow verifies core tests, not GUI behavior or recovery correctness. Read [AUDIT.md](AUDIT.md) and [docs/LIMITATIONS.md](docs/LIMITATIONS.md) before use.
