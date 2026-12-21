@@ -26,7 +26,7 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 | Cancellation | Implemented |
 | Unit tests for signatures and output safety | Implemented |
 | Desktop icon and documented developer workflows | Implemented |
-| Cross-platform core test automation | Added; GitHub Actions results are pending |
+| Cross-platform core test automation | Windows and Ubuntu passed; macOS runner queued |
 | Installer and signed distribution | Not implemented |
 
 ## Remaining limitations
@@ -43,6 +43,8 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 - `python -m compileall -q .`: passed.
 - `python -m pytest -q`: 5 tests passed on the current Windows development environment.
 - Editable package install from `pyproject.toml`: passed on Windows; entry point and icon resource were found.
+- Python wheel build: passed on Windows; the built wheel includes the app entry point and icon.
+- GitHub Actions on commit `26082b2`: Windows and Ubuntu jobs passed; macOS job was queued when this audit was updated.
 - Synthetic tests cover signature category filtering, cross-chunk JPG footer detection, source immutability, non-overwrite behavior, and destination checks.
 
 ## Feature status
@@ -53,4 +55,4 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 - Physical disk discovery: **NOT IMPLEMENTED**; a file or image can be selected.
 - NTFS/FAT32/exFAT/APFS/HFS+/ext4 metadata recovery: **NOT IMPLEMENTED**.
 - macOS/Linux/Windows hardware scan verification: **BLOCKED BY PLATFORM OR HARDWARE LIMITATIONS**.
-- CI checks on Windows/macOS/Linux: **IMPLEMENTED BUT NOT FULLY VERIFIED** until GitHub Actions completes.
+- CI checks on Windows/macOS/Linux: **IMPLEMENTED BUT NOT FULLY VERIFIED**; Windows and Ubuntu pass, macOS result is pending.
