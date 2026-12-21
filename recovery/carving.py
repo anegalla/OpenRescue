@@ -42,16 +42,13 @@ class RecoveryEngine:
     def scan(
         self,
         source: str,
-        destination: str,
         file_type: str,
         progress: Callable[[float, str, int], None] | None = None,
     ) -> Iterator[ScanResult]:
         source_path = Path(source)
-        destination_path = Path(destination)
         if not source_path.exists():
             raise FileNotFoundError("The selected source no longer exists.")
 
-        destination_path.mkdir(parents=True, exist_ok=True)
         size = source_path.stat().st_size
         if size <= 0:
             raise OSError("The selected source is empty or is not readable as a file.")
@@ -109,22 +106,11 @@ class RecoveryEngine:
 
                             found += 1
                             extension = signature.extension
-                            folder = destination_path / extension
-                            folder.mkdir(parents=True, exist_ok=True)
-                            filename = f"recovered_{found:05d}.{extension}"
-                            output = folder / filename
-                            counter = 1
-                            while output.exists():
-                                output = folder / f"recovered_{found:05d}_{counter}.{extension}"
-                                counter += 1
-
-                            with output.open("xb") as recovered:
-                                recovered.write(candidate)
-
                             digest = hashlib.sha256(candidate).hexdigest()
                             yield ScanResult(
-                                path=str(output),
-                                name=output.name,
+                                path=None,
+                                source_path=str(source_path),
+                                name=f"recovered_{found:05d}.{extension}",
                                 extension=extension,
                                 size=len(candidate),
                                 offset=absolute,
@@ -145,3 +131,47 @@ class RecoveryEngine:
 
         if self.cancel_event.is_set():
             raise ScanCancelled
+
+    @staticmethod
+    def save_candidate(candidate: ScanResult, destination: str) -> Path:
+        if (
+            candidate.mode != "recovered"
+            or candidate.source_path is None
+            or candidate.offset is None
+            or candidate.sha256 is None
+        ):
+            raise ValueError("This result is not a recoverable disk-image candidate.")
+
+        source = Path(candidate.source_path)
+        folder = Path(destination) / candidate.extension
+        folder.mkdir(parents=True, exist_ok=True)
+        output = folder / candidate.name
+        counter = 1
+        while output.exists():
+            output = folder / f"{Path(candidate.name).stem}_{counter}{Path(candidate.name).suffix}"
+            counter += 1
+
+        output_created = False
+        digest = hashlib.sha256()
+        try:
+            with source.open("rb") as source_file:
+                source_file.seek(candidate.offset)
+                with output.open("xb") as recovered:
+                    output_created = True
+                    remaining = candidate.size
+                    while remaining:
+                        chunk = source_file.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise OSError("The source image ended before this candidate could be saved.")
+                        recovered.write(chunk)
+                        digest.update(chunk)
+                        remaining -= len(chunk)
+
+            if digest.hexdigest() != candidate.sha256:
+                raise OSError("The source image changed after scanning; candidate was not saved.")
+        except Exception:
+            if output_created:
+                output.unlink(missing_ok=True)
+            raise
+
+        return output

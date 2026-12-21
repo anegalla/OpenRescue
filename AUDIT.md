@@ -18,6 +18,8 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 | Area | Status |
 |---|---|
 | Real streaming signature scanning | Implemented |
+| Review and select candidates before writing outputs | Implemented |
+| Paginated/filterable result browsing without a fixed result cap | Implemented with temporary SQLite storage |
 | Fake scan and fake files | Removed |
 | Cross-chunk signature overlap | Implemented |
 | Duplicate filename protection | Implemented |
@@ -42,14 +44,15 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 
 ## Verification run
 
-- `python -m compileall -q .`: passed.
-- `python -m pytest -q`: 9 tests passed on the current Windows development environment.
-- Editable package install from `pyproject.toml`: passed on Windows; entry point and icon resource were found.
-- Python wheel build: passed on Windows; the built wheel includes the app entry point and icon.
-- GitHub Actions on commit `26082b2`: Windows and Ubuntu jobs passed; macOS job was queued when this audit was updated.
+- `.venv\Scripts\python.exe -m pytest -q`: 13 tests passed on the current Windows development environment.
+- `.venv\Scripts\python.exe -m compileall -q openrescue.py recovery tests`: passed.
+- `.venv\Scripts\python.exe -m pip check`: passed.
+- `.venv\Scripts\python.exe -m pip wheel . --no-deps --wheel-dir dist`: passed; the wheel contains the app entry point and `recovery/result_store.py`.
+- Pylance signature compatibility: all 6 discovered `RecoveryEngine.scan` call sites are compatible.
+- GitHub Actions on commit `71da3dd`: Windows and Ubuntu jobs passed; macOS was queued at the last recorded check.
 - The new Windows root-discovery helper returned `C:\\`, `D:\\`, `E:\\`, and `F:\\` in this environment.
-- Manual GUI inspection showed the all-drives existing-file search displaying live folder/file/skipped-location counts without a fabricated percentage.
-- Synthetic tests cover signature category filtering, cross-chunk JPG footer detection, source immutability, non-overwrite behavior, and destination checks.
+- Earlier manual GUI inspection showed all-drives existing-file search displaying live folder/file/skipped-location counts without a fabricated percentage. The new selectable-results GUI was not manually exercised.
+- Synthetic tests cover category filtering, cross-chunk carving, no writes during scan, selected-only output, source immutability and change detection, non-overwrite behavior, result pagination beyond 2,000 entries, selection persistence, wildcard filtering, and destination checks.
 
 ## Feature status
 
@@ -57,7 +60,7 @@ The original `openrescue.py` is a prototype GUI. It has no real recovery engine:
 - Data-safety destination checks: **IMPLEMENTED AND VERIFIED** for same-volume fixture paths.
 - Existing-file extension search: **IMPLEMENTED AND VERIFIED** against temporary recursive fixtures; it does not read/copy file content.
 - Search all local drives: **IMPLEMENTED BUT NOT FULLY VERIFIED**; Windows local-root discovery returned `C:\`, `D:\`, `E:\`, and `F:\` in this environment.
-- GUI workflow: **IMPLEMENTED BUT NOT FULLY VERIFIED** on cross-platform desktops.
+- GUI workflow, including filterable/paginated results and selected-candidate saving: **IMPLEMENTED; CORE TESTS PASS; GUI INTERACTION NOT MANUALLY VERIFIED**.
 - Physical disk discovery for deleted-data recovery: **NOT IMPLEMENTED**; disk-image files only.
 - NTFS/FAT32/exFAT/APFS/HFS+/ext4 metadata recovery: **NOT IMPLEMENTED**.
 - macOS/Linux/Windows hardware scan verification: **BLOCKED BY PLATFORM OR HARDWARE LIMITATIONS**.

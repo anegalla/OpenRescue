@@ -8,16 +8,19 @@ OpenRescue is a free, offline-first data recovery experiment built with Python a
 
 ## What currently works
 
-- Carves candidate byte ranges from a user-selected disk-image file read-only.
+- Scans a user-selected disk-image file read-only and lets you filter, browse, and select candidate byte ranges.
+- Writes only selected candidates, after you review the results and choose a destination.
 - Scans in buffered chunks instead of reading the complete source into memory.
 - Offers a separate filename-extension search for files that still exist in a selected folder/drive or across detected drives.
-- Writes carved candidate ranges to a user-selected destination; the existing-file search never copies or writes file contents.
+- Keeps the complete result list in a temporary local database; existing-file search stores paths and sizes only and never copies or reads file contents.
 - Lets the user cancel either scan.
-- Avoids overwriting existing result filenames.
+- Avoids overwriting existing result filenames and verifies the source bytes before saving a selected candidate.
 - Checks that source and destination are not on the same detected volume.
 - Runs synthetic core tests on Windows, macOS, and Linux in GitHub Actions.
 
 The two scan modes are intentionally distinct: **disk-image recovery** scans raw image bytes for possible deleted-file content; **existing-file search** lists present files by extension and cannot recover deleted files. There is no live physical-disk carving or universal “recover everything” mode.
+
+Disk-image scans do not save candidate files automatically. Browse and filter the paginated results, select candidates, then choose a destination on a different detected volume. Candidate files may be partial or invalid. Result metadata is stored locally in a temporary database while the app runs; the database contains paths and scan metadata, not existing-file contents.
 
 The scanner recognizes a collection of header/marker patterns for image, video, document, archive, audio, database, and executable formats. A recognized pattern is only a **candidate**: the output may be incomplete, mislabeled, corrupted, or unopenable. Some formats share signatures and cannot be distinguished without parsing their complete container structures.
 
@@ -112,6 +115,7 @@ This builds a Python package, not a standalone installer. The wheel still requir
 openrescue.py          CustomTkinter application
 recovery/              Signature definitions and streaming candidate scanner
 recovery/file_search.py Metadata-only extension search for existing files
+recovery/result_store.py Temporary paginated result and selection store
 security/              Source/destination volume guard
 resources/             Application icon assets
 tests/                 Synthetic unit tests

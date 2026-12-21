@@ -38,7 +38,8 @@ The GitHub Actions matrix checks the core tests and Python compilation on Ubuntu
 
 - `openrescue.py`: desktop workflow and presentation.
 - `recovery/signatures.py`: signature-pattern definitions and category filtering.
-- `recovery/carving.py`: buffered scan and candidate output.
+- `recovery/carving.py`: buffered scan and selected-candidate output.
+- `recovery/result_store.py`: temporary paginated results and candidate selection state.
 - `security/safe_io.py`: detected volume comparison.
 - `tests/`: non-destructive tests.
 

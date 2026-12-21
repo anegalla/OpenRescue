@@ -4,9 +4,9 @@ OpenRescue is an experimental signature-carving application, not a universal und
 
 ## What signature carving can do
 
-Carving scans bytes in a selected disk-image file for known patterns and writes candidate ranges. It may help locate unfragmented content in an image when the relevant start/end markers remain intact. Even then, markers can occur in unrelated data and a candidate may be corrupt.
+Carving scans bytes in a selected disk-image file for known patterns and lists candidate ranges for review. It writes only candidates the user selects. It may help locate unfragmented content in an image when the relevant start/end markers remain intact. Even then, markers can occur in unrelated data and a candidate may be corrupt.
 
-The separate existing-file search checks names/extensions and file sizes in selected folders/drives. It does not read contents, copy results, or recover deleted data.
+The separate existing-file search checks names/extensions and file sizes in selected folders/drives. It does not read contents, copy results, or recover deleted data. Result paths and scan metadata are stored in a temporary local database during the session; large searches can consume temporary disk space. Normal app shutdown removes the database, but a crash may leave it behind.
 
 ## What it cannot currently do
 
